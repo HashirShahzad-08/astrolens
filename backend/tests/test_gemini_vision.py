@@ -5,7 +5,10 @@ Test Gemini vision with structured JSON output.
 2. Sends it to Gemini WITHOUT telling it what the object is.
 3. Forces the answer into a Pydantic schema (structured JSON output).
 
-Run from the project root:
+LIVE test: exactly ONE Gemini call, only runs when RUN_LIVE_GEMINI=1.
+
+Run from the project root (PowerShell):
+  $env:RUN_LIVE_GEMINI = "1"
   backend\\.venv\\Scripts\\python.exe backend\\tests\\test_gemini_vision.py
 """
 
@@ -15,7 +18,9 @@ from pathlib import Path
 import httpx
 from google.genai import types
 
-from gemini_helpers import generate
+from gemini_helpers import generate_once, require_live
+
+require_live()  # LIVE test: exactly ONE Gemini call, only when RUN_LIVE_GEMINI=1
 
 # The schema and the confidence rules now live in backend/schemas.py.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -49,7 +54,7 @@ config = types.GenerateContentConfig(
     response_mime_type="application/json",
     response_schema=ImageAnalysis,
 )
-response, model_name = generate([image_part, PROMPT], config)
+response, model_name = generate_once([image_part, PROMPT], config)
 print("Model used:", model_name)
 
 # Step 3: the SDK turns the JSON into an ImageAnalysis object; then the code rules run.

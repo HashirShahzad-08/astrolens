@@ -2,12 +2,18 @@
 Checks for POST /api/image/analyze and the confidence rules in schemas.py.
 
 Starts its own uvicorn server on port 8001, runs the checks with httpx,
-then stops the server. Uses the REAL Gemini, SIMBAD and NASA services.
+then stops the server.
 
-Run from the project root:
+Without RUN_LIVE_GEMINI=1 only the checks that do NOT call Gemini run
+(rules, file checks, /api/status). With it, exactly ONE Gemini call is made
+(the same image is then sent again to check it comes from the cache).
+
+Run from the project root (PowerShell):
   backend\\.venv\\Scripts\\python.exe backend\\tests\\test_image_route.py
+  $env:RUN_LIVE_GEMINI = "1"   # optional: include the one live Gemini call
 """
 
+import os
 import socket
 import subprocess
 import sys
@@ -24,7 +30,7 @@ from schemas import ImageAnalysis, apply_rules  # noqa: E402
 PORT = 8001
 BASE = f"http://127.0.0.1:{PORT}"
 SAMPLE = Path(__file__).resolve().parent / "sample_andromeda.jpg"
-FAKE_KEY = "fake-key-for-testing-1234567890"
+LIVE = os.environ.get("RUN_LIVE_GEMINI") == "1"
 
 # Real key values, ONLY used to check they never appear in any output. Never printed.
 SECRETS = [v for k, v in dotenv_values(BACKEND / ".env").items() if k.endswith("_KEY") and v and len(v) >= 8]
@@ -59,7 +65,8 @@ def post_image(data: bytes, filename: str, object_name: str | None = None, heade
 
 def show_result(body: dict) -> None:
     ai = body["ai_interpretation"]
-    print(f"   AI INTERPRETATION ({ai['model']}): confidence {ai['confidence_from_gemini']} -> {ai['confidence']}")
+    print(f"   AI INTERPRETATION ({ai['model']}, cached={ai['cached']}, analysed {ai['analysed_at']}): "
+          f"confidence {ai['confidence_from_gemini']} -> {ai['confidence']}")
     print(f"     names: {ai['possible_object_names']} | categories: {ai['possible_categories']}")
     print(f"     features: {ai['visible_features'][:3]}")
     print(f"     needs_user_input: {ai['needs_user_input']} | question: {ai['question_for_user']}")
@@ -119,31 +126,12 @@ try:
     else:
         raise SystemExit("server did not start")
 
-    # (a) + (f): real image, no object name, NO X-Gemini-Key header (server key is used)
-    response, seconds = post_image(SAMPLE.read_bytes(), "sample_andromeda.jpg")
-    check("(a) sample image analysed", response.status_code == 200, f"HTTP {response.status_code} in {seconds:.1f}s")
-    check("(f) works with X-Gemini-Key omitted", response.status_code == 200)
-    if response.status_code == 200:
-        body = response.json()
-        check("(a) separate sections present",
-              all(k in body for k in ("ai_interpretation", "retrieved_facts", "notes", "limitations")))
-        check("(a) NASA-image limitation always present",
-              any("NOT verified to show the same object" in x for x in body["limitations"]))
-        show_result(body)
-    else:
-        print("   ", response.text[:300])
-
-    # (a2) same image, user types the name
-    response, seconds = post_image(SAMPLE.read_bytes(), "sample_andromeda.jpg", object_name="M 31")
-    check("(a2) with object_name='M 31'", response.status_code == 200, f"HTTP {response.status_code} in {seconds:.1f}s")
-    if response.status_code == 200:
-        body = response.json()
-        check("(a2) SIMBAD limitation present when found",
-              any("does NOT verify that the uploaded image shows" in x for x in body["limitations"]))
-        images = body["retrieved_facts"]["nasa_images"] or {}
-        check("(a2) relevant NASA images found (falls back from 'M 31' if needed)",
-              bool(images.get("images")), f"tried {images.get('queries_tried')}")
-        show_result(body)
+    # /api/status: works without Gemini, shows the budget, never a key
+    response = httpx.get(BASE + "/api/status", timeout=10)
+    all_text_seen.append(response.text)
+    gemini_status = response.json().get("gemini", {})
+    check("/api/status shows calls used + budget", response.status_code == 200 and "calls_used_today" in gemini_status,
+          f"{gemini_status.get('calls_used_today')}/{gemini_status.get('daily_budget')} used")
 
     # (b) a text file renamed to .jpg
     response, _ = post_image(b"This is just text, not an image.\n", "not_really.jpg")
@@ -154,10 +142,39 @@ try:
     response, _ = post_image(big, "huge.png")
     check("(c) file over 8 MB rejected", response.status_code == 413, f"HTTP {response.status_code} {response.json()}")
 
-    # (extra) wrong key in the header -> clean 401, and the key is NOT echoed back
-    response, _ = post_image(SAMPLE.read_bytes(), "sample_andromeda.jpg", headers={"X-Gemini-Key": FAKE_KEY})
-    check("(extra) wrong X-Gemini-Key -> 401", response.status_code == 401, f"HTTP {response.status_code} {response.json()}")
-    check("(extra) wrong key not echoed in the error", FAKE_KEY not in response.text)
+    # ---- LIVE part: exactly ONE Gemini call, only with RUN_LIVE_GEMINI=1 ----
+    # (The wrong-key and daily-limit cases are tested offline in test_gemini_offline.py.)
+    if not LIVE:
+        print("SKIPPED (a), (f) and the live cache check: they call Gemini. Set RUN_LIVE_GEMINI=1 to run them "
+              "(uses 1 of today's free calls).")
+    else:
+        # (a) + (f): real image, no object name, NO X-Gemini-Key header (server key is used)
+        response, seconds = post_image(SAMPLE.read_bytes(), "sample_andromeda.jpg")
+        check("(a) sample image analysed", response.status_code == 200, f"HTTP {response.status_code} in {seconds:.1f}s")
+        check("(f) works with X-Gemini-Key omitted", response.status_code == 200)
+        if response.status_code == 200:
+            body = response.json()
+            check("(a) separate sections present",
+                  all(k in body for k in ("ai_interpretation", "retrieved_facts", "notes", "limitations")))
+            check("(a) NASA-image limitation always present",
+                  any("NOT verified to show the same object" in x for x in body["limitations"]))
+            if any(s["found"] for s in body["retrieved_facts"]["simbad"]):
+                check("(a) SIMBAD limitation present when found",
+                      any("does NOT verify that the uploaded image shows" in x for x in body["limitations"]))
+            show_result(body)
+
+            # Same image again: must come from the cache, with NO new Gemini call.
+            used_before = httpx.get(BASE + "/api/status").json()["gemini"]["calls_used_today"]
+            response, seconds = post_image(SAMPLE.read_bytes(), "sample_andromeda.jpg")
+            used_after = httpx.get(BASE + "/api/status").json()["gemini"]["calls_used_today"]
+            again = response.json()
+            check("(cache) same image again -> cached, no new Gemini call",
+                  again.get("cached") is True and used_after == used_before,
+                  f"cached={again.get('cached')}, calls used {used_before} -> {used_after}, {seconds:.1f}s")
+            check("(cache) keeps the original analysis time",
+                  again["ai_interpretation"]["analysed_at"] == body["ai_interpretation"]["analysed_at"])
+        else:
+            print("   ", response.text[:300])
 finally:
     server.terminate()
     server.wait(timeout=10)
@@ -170,8 +187,8 @@ with socket.socket() as s:
     port_free = s.connect_ex(("127.0.0.1", PORT)) != 0
 check(f"server on port {PORT} stopped", port_free)
 
-# No real key and no test key anywhere in responses or the server log.
-leaked = any(secret in text for text in all_text_seen for secret in SECRETS + [FAKE_KEY])
+# No real key anywhere in responses or the server log.
+leaked = any(secret in text for text in all_text_seen for secret in SECRETS)
 check("no API key in any response or server log", not leaked)
 
 print(f"\n{sum(results)}/{len(results)} checks passed")

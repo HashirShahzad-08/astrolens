@@ -6,7 +6,12 @@ Start it from the backend/ folder:
 Then open http://127.0.0.1:8000/docs to try the routes in the browser.
 """
 
+import copy
+import hashlib
+import os
+import threading
 from concurrent.futures import ThreadPoolExecutor, wait
+from datetime import datetime, timezone
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -15,7 +20,16 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from google.genai import types
 
-from gemini_client import GeminiBadRequestError, GeminiError, GeminiKeyError, generate
+from gemini_client import (
+    GeminiBadRequestError,
+    GeminiBudgetError,
+    GeminiDailyLimitError,
+    GeminiError,
+    GeminiKeyError,
+    budget,
+    generate,
+    server_key_configured,
+)
 from schemas import ImageAnalysis, apply_rules
 from tools.exoplanets import (
     ExoplanetArchiveError,
@@ -88,6 +102,17 @@ def gemini_bad_request(request: Request, error: GeminiBadRequestError):
     return JSONResponse(status_code=400, content={"error": "gemini_rejected_request", "message": str(error)})
 
 
+@app.exception_handler(GeminiDailyLimitError)
+def gemini_daily_limit(request: Request, error: GeminiDailyLimitError):
+    # 429 = "too many requests"
+    return JSONResponse(status_code=429, content={"error": "gemini_daily_limit", "message": str(error)})
+
+
+@app.exception_handler(GeminiBudgetError)
+def gemini_budget_used_up(request: Request, error: GeminiBudgetError):
+    return JSONResponse(status_code=429, content={"error": "gemini_budget_used_up", "message": str(error)})
+
+
 @app.exception_handler(GeminiError)
 def gemini_error(request: Request, error: GeminiError):
     return JSONResponse(status_code=502, content={"error": "gemini_unavailable", "message": str(error)})
@@ -98,6 +123,17 @@ def gemini_error(request: Request, error: GeminiError):
 @app.get("/api/health")
 def health():
     return {"status": "ok"}
+
+
+@app.get("/api/status")
+def status():
+    """How much of today's Gemini budget is used. Never includes any key."""
+    return {
+        "gemini": budget.status(),
+        "gemini_model": os.environ.get("GEMINI_MODEL", "").strip() or None,
+        "server_key_configured": server_key_configured(),
+        "image_analysis_cache_entries": len(_analysis_cache),
+    }
 
 
 @app.get("/api/exoplanets/search")
@@ -167,6 +203,12 @@ NASA_IMAGES_TO_SHOW = 4
 # Runs SIMBAD and NASA image lookups at the same time. If SIMBAD is too slow, we answer
 # without it; the lookup keeps running here and fills the SIMBAD cache for next time.
 _lookup_pool = ThreadPoolExecutor(max_workers=4)
+
+# Cache of finished Gemini image analyses, so the same image never costs a second call.
+# Key = fingerprint (SHA-256 hash) of the image bytes + the object name. The image itself is NOT stored.
+MAX_CACHED_ANALYSES = 50
+_analysis_cache: dict[str, dict] = {}
+_analysis_cache_lock = threading.Lock()
 
 ALWAYS_LIMITATIONS = [
     "Retrieved NASA images are related search results. They are NOT verified to show "
@@ -249,6 +291,48 @@ def _vision_prompt(object_name: str | None) -> str:
     return prompt
 
 
+def _analysis_cache_key(image_bytes: bytes, object_name: str | None) -> str:
+    fingerprint = hashlib.sha256(image_bytes)
+    fingerprint.update(b"\0" + (object_name or "").lower().encode("utf-8"))
+    return fingerprint.hexdigest()
+
+
+def _analyze_with_gemini(
+    image_bytes: bytes, mime_type: str, object_name: str | None, user_key: str | None
+) -> tuple[dict, bool]:
+    """Gemini Vision + the code rules. Returns (analysis entry, came_from_cache).
+
+    If this exact image (with the same object name) was analysed before, the saved
+    result is reused and NO Gemini call is made. The caller marks it as cached.
+    """
+    cache_key = _analysis_cache_key(image_bytes, object_name)
+    with _analysis_cache_lock:
+        saved = _analysis_cache.get(cache_key)
+    if saved:
+        return copy.deepcopy(saved), True
+
+    config = types.GenerateContentConfig(response_mime_type="application/json", response_schema=ImageAnalysis)
+    contents = [types.Part.from_bytes(data=image_bytes, mime_type=mime_type), _vision_prompt(object_name)]
+    response, model_name = generate(contents, config, user_key=user_key)
+    gemini_answer = response.parsed
+    if gemini_answer is None:
+        raise GeminiError("Gemini's answer did not match the expected format. Please try again.")
+    analysis, rule_notes = apply_rules(gemini_answer, object_name)
+
+    entry = {
+        "analysis": analysis.model_dump(),
+        "rule_notes": rule_notes,
+        "confidence_from_gemini": gemini_answer.confidence,
+        "model": model_name,
+        "analysed_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+    with _analysis_cache_lock:
+        if len(_analysis_cache) >= MAX_CACHED_ANALYSES:
+            _analysis_cache.pop(next(iter(_analysis_cache)))  # forget the oldest one
+        _analysis_cache[cache_key] = copy.deepcopy(entry)
+    return entry, False
+
+
 def _unique(items: list[str]) -> list[str]:
     """Remove repeats (ignoring upper/lower case), keep the order."""
     result, seen = [], set()
@@ -295,14 +379,10 @@ def image_analyze(
     object_name = _clean_object_name(object_name)
     user_key = _clean_user_key(x_gemini_key)
 
-    # ---- Step 1: Gemini Vision -> ImageAnalysis (structured JSON) ----
-    config = types.GenerateContentConfig(response_mime_type="application/json", response_schema=ImageAnalysis)
-    contents = [types.Part.from_bytes(data=image_bytes, mime_type=mime_type), _vision_prompt(object_name)]
-    response, model_name = generate(contents, config, user_key=user_key)
-    gemini_answer = response.parsed
-    if gemini_answer is None:
-        raise GeminiError("Gemini's answer did not match the expected format. Please try again.")
-    analysis, rule_notes = apply_rules(gemini_answer, object_name)
+    # ---- Step 1: Gemini Vision -> ImageAnalysis (structured JSON), or the cached result ----
+    entry, from_cache = _analyze_with_gemini(image_bytes, mime_type, object_name, user_key)
+    analysis = ImageAnalysis(**entry["analysis"])
+    rule_notes = entry["rule_notes"]
 
     # ---- Step 2: real data (SIMBAD facts + NASA images), at the same time ----
     names = _names_to_look_up(object_name, analysis.possible_object_names)
@@ -317,6 +397,9 @@ def image_analyze(
         wait(jobs, timeout=FACTS_TIME_BUDGET_SECONDS)
 
     notes = list(rule_notes)
+    if from_cache:
+        notes.insert(0, f"The AI interpretation is a saved result from an earlier analysis of this same image "
+                        f"(made at {entry['analysed_at']}). No new Gemini call was made.")
     limitations = list(ALWAYS_LIMITATIONS)
     if object_name:
         limitations.append(
@@ -382,10 +465,13 @@ def image_analyze(
     notes = list(dict.fromkeys(notes))  # remove repeated notes, keep order
 
     return {
+        "cached": from_cache,  # true = the AI interpretation was reused, not made just now
         "ai_interpretation": {
-            **analysis.model_dump(),
-            "confidence_from_gemini": gemini_answer.confidence,
-            "model": model_name,
+            **entry["analysis"],
+            "confidence_from_gemini": entry["confidence_from_gemini"],
+            "model": entry["model"],
+            "cached": from_cache,
+            "analysed_at": entry["analysed_at"],
         },
         "retrieved_facts": {
             "simbad": simbad_results,

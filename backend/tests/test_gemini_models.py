@@ -6,18 +6,19 @@ What it does:
   2. Creates a google-genai client.
   3. Lists every model that supports "generateContent" (= can write text).
 
-Run from the project root:
+LIVE test: listing models talks to Gemini (it does not use the daily generate
+quota), so it also only runs when RUN_LIVE_GEMINI=1.
+
+Run from the project root (PowerShell):
+  $env:RUN_LIVE_GEMINI = "1"
   backend\\.venv\\Scripts\\python.exe backend\\tests\\test_gemini_models.py
 """
 
-from pathlib import Path
-
-from dotenv import load_dotenv
 from google import genai
 
-# backend/.env sits one folder above this tests/ folder.
-ENV_PATH = Path(__file__).resolve().parent.parent / ".env"
-load_dotenv(ENV_PATH)
+from gemini_helpers import require_live  # also loads backend/.env
+
+require_live()
 
 # genai.Client() automatically reads GEMINI_API_KEY from the environment.
 client = genai.Client()

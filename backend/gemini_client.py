@@ -1,18 +1,27 @@
 """
-Gemini setup for AstroLens.
+Gemini setup for AstroLens, built to use as few Gemini calls as possible.
 
 - get_client(user_key): builds a Gemini client. Uses the user's own key if they
   sent one (X-Gemini-Key header), otherwise GEMINI_API_KEY from backend/.env.
-- generate(...): calls the model named in GEMINI_MODEL. If Gemini is busy (503)
-  or rate-limited (429) it waits and retries, up to 3 tries; then it falls back
-  to another available Flash model.
+- generate(...): calls the model named in GEMINI_MODEL.
+
+Rules for spending calls (the free tier only allows ~20 calls per model per day):
+  - Daily limit reached (429 "per day")  -> stop at once. No retry, no other model.
+  - Busy (503) or per-minute limit (429)  -> retry, at most 2 retries in total, short waits.
+  - Busy (503) on the last retry, or model not found (404) -> switch to ONE other model.
+  - Anything else (bad key, bad request, timeout) -> stop with a clear error.
+  - Server key only: a daily budget (GEMINI_DAILY_BUDGET, default 15) is counted
+    here. When it is used up, we refuse BEFORE calling Gemini. Calls made with a
+    user's own key are not counted.
 
 Keys are NEVER printed, logged, stored or returned. Error messages are built
 from status codes only, and any key text is scrubbed from them just in case.
 """
 
 import os
+import threading
 import time
+from datetime import datetime, timedelta, timezone
 
 import httpx
 from google import genai
@@ -20,14 +29,15 @@ from google.genai import errors, types
 
 # Without a time limit, one stuck Gemini call could make a request hang forever.
 REQUEST_TIMEOUT_SECONDS = 45
-RETRY_STATUS_CODES = {429, 503}  # 429 = too many requests, 503 = model overloaded
-TRIES_PER_MODEL = 3
-WAIT_BEFORE_RETRY_SECONDS = [2, 5]  # wait before try 2, and before try 3
-MAX_FALLBACK_MODELS = 2
+MAX_RETRIES = 2  # in total, for one generate() call
+WAIT_BEFORE_RETRY_SECONDS = [2, 5]  # before retry 1, before retry 2
+DEFAULT_DAILY_BUDGET = 15
+# Google resets free-tier limits at midnight Pacific time; UTC-8 is close enough for our counter.
+GOOGLE_RESET_TIMEZONE = timezone(timedelta(hours=-8))
 
 
 class GeminiError(Exception):
-    """Gemini could not give an answer (all models busy or unavailable)."""
+    """Gemini could not give an answer."""
 
 
 class GeminiKeyError(GeminiError):
@@ -38,8 +48,91 @@ class GeminiBadRequestError(GeminiError):
     """Gemini refused the request itself (for example an image it cannot read)."""
 
 
+class GeminiDailyLimitError(GeminiError):
+    """Google says the daily free limit is used up."""
+
+
+class GeminiBudgetError(GeminiError):
+    """This server's own daily budget (GEMINI_DAILY_BUDGET) is used up."""
+
+
+# ---------- daily budget for the server's own key ----------
+
+class DailyBudget:
+    """Counts Gemini calls made with the server's .env key, per day, in memory.
+
+    The count starts again at 0 when the server restarts or the day changes.
+    """
+
+    def __init__(self):
+        self._lock = threading.Lock()  # several requests can run at the same time
+        self._day = None
+        self._used = 0
+        self._google_limit_reached = False
+
+    @staticmethod
+    def _today() -> str:
+        return datetime.now(GOOGLE_RESET_TIMEZONE).date().isoformat()
+
+    @staticmethod
+    def limit() -> int:
+        try:
+            return max(0, int(os.environ.get("GEMINI_DAILY_BUDGET", DEFAULT_DAILY_BUDGET)))
+        except ValueError:
+            return DEFAULT_DAILY_BUDGET
+
+    def _roll_over(self) -> None:
+        """New day: start counting from zero again (call with the lock held)."""
+        today = self._today()
+        if today != self._day:
+            self._day, self._used, self._google_limit_reached = today, 0, False
+
+    def use_one(self) -> None:
+        """Count one call, or refuse if the budget (or Google's daily limit) is used up."""
+        with self._lock:
+            self._roll_over()
+            if self._google_limit_reached:
+                raise GeminiDailyLimitError(
+                    "Gemini's daily free limit has been reached. Try again later or enter your own key."
+                )
+            if self._used >= self.limit():
+                raise GeminiBudgetError(
+                    f"This server's daily Gemini budget ({self.limit()} calls) is used up. "
+                    "Try again tomorrow or enter your own key."
+                )
+            self._used += 1
+
+    def mark_google_limit_reached(self) -> None:
+        """Google said 'daily limit reached': stop calling with the server key until tomorrow."""
+        with self._lock:
+            self._roll_over()
+            self._google_limit_reached = True
+
+    def status(self) -> dict:
+        with self._lock:
+            self._roll_over()
+            return {
+                "day": self._day,
+                "calls_used_today": self._used,
+                "daily_budget": self.limit(),
+                "calls_left_today": max(0, self.limit() - self._used),
+                "google_daily_limit_reached": self._google_limit_reached,
+                "counts_only": "calls made with the server's own key (not calls made with a user's key)",
+                "resets": "at midnight Pacific time (UTC-8), or when the server restarts",
+            }
+
+
+budget = DailyBudget()
+
+
+# ---------- client ----------
+
 def _server_key() -> str:
     return os.environ.get("GEMINI_API_KEY", "").strip()
+
+
+def server_key_configured() -> bool:
+    return bool(_server_key())
 
 
 def _scrub(text: str, user_key: str | None) -> str:
@@ -62,76 +155,102 @@ def get_client(user_key: str | None = None) -> genai.Client:
     return genai.Client(api_key=key, http_options=types.HttpOptions(timeout=REQUEST_TIMEOUT_SECONDS * 1000))
 
 
-def _is_key_problem(error: errors.APIError) -> bool:
+# ---------- what kind of error is it? ----------
+
+def _kind_of_error(error: errors.APIError) -> str:
     text = str(error)
-    return error.code in (401, 403) or "API_KEY_INVALID" in text or "API key not valid" in text
+    if error.code in (401, 403) or "API_KEY_INVALID" in text or "API key not valid" in text:
+        return "bad_key"
+    if error.code == 429:
+        return "daily_limit" if "PerDay" in text else "minute_limit"
+    if error.code == 503:
+        return "busy"
+    if error.code == 404:
+        return "model_not_found"
+    if error.code == 400:
+        return "bad_request"
+    return "other"
 
 
-def _fallback_models(client: genai.Client, exclude: str) -> list[str]:
-    """Other stable Flash models this key can use (no lite/image/preview), newest first."""
+def _pick_fallback_model(client: genai.Client, exclude: str) -> str | None:
+    """ONE other stable Flash model this key can use (no lite/image/preview), newest first."""
     try:
-        models = list(client.models.list())
+        models = list(client.models.list())  # listing models does not use the generate quota
     except Exception:
-        return []
-    names = []
-    for model in models:
-        name = (model.name or "").removeprefix("models/")
-        if (
-            "flash" in name
-            and not any(word in name for word in ("lite", "image", "preview"))
-            and "generateContent" in (model.supported_actions or [])
-            and name != exclude
-        ):
-            names.append(name)
-    names.sort(reverse=True)
-    return names[:MAX_FALLBACK_MODELS]
+        return None
+    names = sorted(
+        (
+            (model.name or "").removeprefix("models/")
+            for model in models
+            if "generateContent" in (model.supported_actions or [])
+        ),
+        reverse=True,
+    )
+    for name in names:
+        if "flash" in name and not any(w in name for w in ("lite", "image", "preview")) and name != exclude:
+            return name
+    return None
 
 
-def _models_to_try(client: genai.Client, primary: str):
-    """GEMINI_MODEL first; the fallback list is only fetched if that model fails."""
-    if primary:
-        yield primary
-    yield from _fallback_models(client, exclude=primary)
-
+# ---------- the main helper ----------
 
 def generate(contents, config, user_key: str | None = None):
-    """Call Gemini with retries and model fallback. Returns (response, model_name)."""
+    """Call Gemini following the rules at the top of this file. Returns (response, model_name)."""
+    uses_server_key = not user_key
     client = get_client(user_key)
-    primary = os.environ.get("GEMINI_MODEL", "").strip()
-    problems = []
+    model = os.environ.get("GEMINI_MODEL", "").strip() or _pick_fallback_model(client, exclude="")
+    if not model:
+        raise GeminiError("No Gemini model is configured (set GEMINI_MODEL in backend/.env).")
 
-    for model in _models_to_try(client, primary):
-        for attempt in range(1, TRIES_PER_MODEL + 1):
-            try:
-                response = client.models.generate_content(model=model, contents=contents, config=config)
-                return response, model
-            except errors.APIError as error:
-                if _is_key_problem(error):
-                    raise GeminiKeyError(
-                        "The Gemini API key was rejected. Check that it is correct and active."
-                    ) from None
-                if error.code == 400:
-                    raise GeminiBadRequestError(
-                        _scrub(f"Gemini could not process this request (HTTP 400 {error.status}).", user_key)
-                    ) from None
-                if error.code == 429 and "PerDay" in str(error):
-                    # Daily free-tier limit (e.g. 20 requests/day per model): retrying won't help today.
-                    problems.append(f"{model}: daily free-tier limit reached")
-                    break
-                if error.code in RETRY_STATUS_CODES and attempt < TRIES_PER_MODEL:
-                    time.sleep(WAIT_BEFORE_RETRY_SECONDS[attempt - 1])
-                    continue
-                problems.append(f"{model}: HTTP {error.code} {error.status}")
-                break  # give up on this model, try the next one
-            except httpx.HTTPError as error:
-                problems.append(f"{model}: network problem ({type(error).__name__})")
-                break
+    retries_left = MAX_RETRIES
+    fallback_used = False
 
-    raise GeminiError(
-        _scrub(
-            "No Gemini model could answer right now ("
-            + "; ".join(problems or ["no model available"])
-            + "). Please try again in a minute.",
-            user_key,
+    while True:
+        if uses_server_key:
+            budget.use_one()  # raises (without calling Gemini) if the budget is used up
+        try:
+            response = client.models.generate_content(model=model, contents=contents, config=config)
+            return response, model
+        except errors.APIError as error:
+            # Keep what we need: Python deletes "error" when this except block ends.
+            kind, code, status = _kind_of_error(error), error.code, error.status
+        except httpx.HTTPError as error:
+            raise GeminiError(
+                f"Gemini did not answer ({type(error).__name__}, {model}). Please try again in a minute."
+            ) from None
+
+        if kind == "bad_key":
+            raise GeminiKeyError("The Gemini API key was rejected. Check that it is correct and active.")
+        if kind == "daily_limit":
+            if uses_server_key:
+                budget.mark_google_limit_reached()
+                raise GeminiDailyLimitError(
+                    "Gemini's daily free limit has been reached. Try again later or enter your own key."
+                )
+            raise GeminiDailyLimitError("Gemini's daily free limit has been reached for your key. Try again later.")
+        if kind == "bad_request":
+            raise GeminiBadRequestError(
+                _scrub(f"Gemini could not process this request (HTTP 400 {status}).", user_key)
+            )
+        if kind == "model_not_found" and not fallback_used:
+            fallback = _pick_fallback_model(client, exclude=model)
+            if fallback:
+                model, fallback_used = fallback, True
+                continue
+        if kind in ("busy", "minute_limit") and retries_left > 0:
+            time.sleep(WAIT_BEFORE_RETRY_SECONDS[MAX_RETRIES - retries_left])
+            retries_left -= 1
+            # Still busy on the last retry? Try ONE other model for it (only for 503, not for 429).
+            if kind == "busy" and retries_left == 0 and not fallback_used:
+                fallback = _pick_fallback_model(client, exclude=model)
+                if fallback:
+                    model, fallback_used = fallback, True
+            continue
+
+        raise GeminiError(
+            _scrub(
+                f"Gemini could not answer right now ({model}: HTTP {code} {status}). "
+                "Please try again in a minute.",
+                user_key,
+            )
         )
-    )

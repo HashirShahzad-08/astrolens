@@ -1,26 +1,38 @@
 """
-Test real Gemini function calling, step by step.
+Test real Gemini function calling with exactly ONE Gemini call.
 
 Gemini gets two tools (real Python functions that call real NASA APIs).
 Automatic function calling is OFF, so this script does each step itself:
-  (a) Gemini says which tool it wants and with which arguments
-  (b) we run the real function and print the real result
-  (c) we send the result back; Gemini writes the final answer
+  (a) Gemini says which tool it wants and with which arguments   <- the 1 Gemini call
+  (b) we run the real function and print the real result          <- no Gemini call
+  (c) sending the result back for a final answer would need a 2nd call,
+      so it is skipped here to save the free daily quota (Day 4's agent does it).
 
-Run from the project root:
+LIVE test: only runs when RUN_LIVE_GEMINI=1. Pick the question with
+FC_QUESTION=images to test the other tool instead.
+
+Run from the project root (PowerShell):
+  $env:RUN_LIVE_GEMINI = "1"
   backend\\.venv\\Scripts\\python.exe backend\\tests\\test_gemini_function_calling.py
 """
 
 import json
+import os
 import sys
 from pathlib import Path
 
 import httpx
 from google.genai import types
 
-from gemini_helpers import generate
+from gemini_helpers import generate_once, require_live
 
-MAX_TOOL_CALLS = 6
+require_live()
+
+QUESTIONS = {
+    "exoplanets": ("Find small exoplanets with a radius under 1.5 Earth radii and an orbital period under 10 days.",
+                   "search_exoplanets"),
+    "images": ("Show me NASA images of the Orion Nebula", "search_nasa_images"),
+}
 
 
 # ---------- Tool 1: real Exoplanet Archive query ----------
@@ -73,33 +85,25 @@ config = types.GenerateContentConfig(
 )
 
 
-def ask(question: str) -> None:
-    print("=" * 70)
-    print("QUESTION:", question)
-    contents = [types.Content(role="user", parts=[types.Part(text=question)])]
+question, expected_tool = QUESTIONS[os.environ.get("FC_QUESTION", "exoplanets")]
+print("QUESTION:", question)
+contents = [types.Content(role="user", parts=[types.Part(text=question)])]
 
-    for step in range(1, MAX_TOOL_CALLS + 1):
-        response, model_name = generate(contents, config)
-        calls = response.function_calls or []
-        if not calls:
-            print(f"\n(c) FINAL ANSWER ({model_name}):\n{response.text}")
-            return
+response, model_name = generate_once(contents, config)  # the ONE Gemini call
+calls = response.function_calls or []
+if not calls:
+    print(f"FAIL: Gemini ({model_name}) answered without choosing a tool:\n{response.text}")
+    sys.exit(1)
 
-        # Keep Gemini's turn (including its tool request) in the conversation.
-        contents.append(response.candidates[0].content)
-        result_parts = []
-        for call in calls:
-            print(f"\n(a) Step {step}: Gemini chose tool '{call.name}' with args {dict(call.args)}")
-            try:
-                result = TOOLS[call.name](**call.args)
-            except Exception as error:
-                result = {"error": f"{type(error).__name__}: {error}"}  # real error, not fake data
-            print("(b) Real result:", json.dumps(result, indent=2))
-            result_parts.append(types.Part.from_function_response(name=call.name, response=result))
-        contents.append(types.Content(role="user", parts=result_parts))
+for call in calls:
+    print(f"\n(a) Gemini ({model_name}) chose tool '{call.name}' with args {dict(call.args)}")
+    try:
+        result = TOOLS[call.name](**call.args)
+    except Exception as error:
+        result = {"error": f"{type(error).__name__}: {error}"}  # real error, not fake data
+    print("(b) Real result:", json.dumps(result, indent=2)[:2000])
 
-    print(f"\nStopped: reached the limit of {MAX_TOOL_CALLS} tool calls.")
-
-
-ask("Find small exoplanets with a radius under 1.5 Earth radii and an orbital period under 10 days.")
-ask("Show me NASA images of the Orion Nebula")
+print("\n(c) Final answer skipped: it would need a second Gemini call.")
+chosen = [call.name for call in calls]
+print(f"\n{'PASS' if expected_tool in chosen else 'FAIL'}: expected tool '{expected_tool}', Gemini chose {chosen}")
+sys.exit(0 if expected_tool in chosen else 1)
