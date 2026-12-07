@@ -12,6 +12,8 @@ Run from the project root:
 """
 
 import json
+import sys
+from pathlib import Path
 
 import httpx
 from google.genai import types
@@ -48,47 +50,9 @@ def search_exoplanets(max_radius_earth: float, max_orbital_period_days: float) -
 
 
 # ---------- Tool 2: real NASA Image Library search ----------
-# Words that say nothing about the target, so they are not used for filtering.
-STOP_WORDS = {"nasa", "image", "images", "picture", "pictures", "photo", "photos", "of", "the", "a", "an", "show", "me"}
-
-
-def search_nasa_images(query: str) -> dict:
-    """Search the NASA Image and Video Library for images. Returns the top 3
-    relevant results with their title, nasa_id and a short description.
-
-    Args:
-        query: What to search for, e.g. "Andromeda galaxy".
-    """
-    url = "https://images-api.nasa.gov/search"
-    response = httpx.get(url, params={"q": query, "media_type": "image"}, timeout=30)
-    response.raise_for_status()
-    items = [item["data"][0] for item in response.json()["collection"]["items"]]
-
-    # Backend relevance filter: every key word of the query must appear somewhere
-    # in the item's title, keywords or description. Otherwise it is dropped.
-    terms = [word for word in query.lower().split() if word not in STOP_WORDS]
-
-    def text_of(data: dict) -> str:
-        return " ".join([data.get("title", ""), " ".join(data.get("keywords", [])), data.get("description", "")]).lower()
-
-    relevant = [data for data in items if all(term in text_of(data) for term in terms)]
-    # Items with the key words in their TITLE come first (usually the clearest matches).
-    relevant.sort(key=lambda data: not all(term in data.get("title", "").lower() for term in terms))
-
-    return {
-        "source": "NASA Image and Video Library",
-        "source_url": "https://images.nasa.gov/",
-        "items_checked": len(items),
-        "items_relevant": len(relevant),
-        "images": [
-            {
-                "title": data.get("title"),
-                "nasa_id": data.get("nasa_id"),
-                "description": (data.get("description") or "")[:200],
-            }
-            for data in relevant[:3]
-        ],
-    }
+# The image tool (with its relevance filter) now lives in backend/tools/nasa_images.py.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from tools.nasa_images import search_nasa_images  # noqa: E402
 
 
 # Map tool names (as Gemini sees them) to the real Python functions.

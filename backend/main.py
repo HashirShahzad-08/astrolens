@@ -20,6 +20,8 @@ from tools.exoplanets import (
     get_exoplanet_details,
     search_exoplanets,
 )
+from tools.nasa_images import InvalidImageQueryError, NasaImagesError, search_nasa_images
+from tools.simbad import get_object_info
 
 # Load secrets/settings from backend/.env (keys are never sent to the frontend).
 load_dotenv(Path(__file__).resolve().parent / ".env")
@@ -43,9 +45,19 @@ def archive_error(request: Request, error: ExoplanetArchiveError):
     return JSONResponse(status_code=502, content={"error": "nasa_archive_unavailable", "message": str(error)})
 
 
+@app.exception_handler(NasaImagesError)
+def images_error(request: Request, error: NasaImagesError):
+    return JSONResponse(status_code=502, content={"error": "nasa_images_unavailable", "message": str(error)})
+
+
 @app.exception_handler(InvalidInputError)
-def invalid_input(request: Request, error: InvalidInputError):
+@app.exception_handler(InvalidImageQueryError)
+def invalid_input(request: Request, error: ValueError):
     return JSONResponse(status_code=400, content={"error": "invalid_input", "message": str(error)})
+
+
+# The SIMBAD tool returns error results (instead of raising); map them to HTTP codes.
+SIMBAD_ERROR_STATUS = {"invalid_input": 400, "not_found": 404, "simbad_unavailable": 502}
 
 
 # ---------- routes ----------
@@ -90,3 +102,20 @@ def exoplanet_details(name: str):
     if not result["found"]:
         return JSONResponse(status_code=404, content=result)
     return result
+
+
+@app.get("/api/objects/{name}")
+def object_info(name: str):
+    """SIMBAD lookup, e.g. /api/objects/M 31"""
+    result = get_object_info(name)
+    if not result["found"]:
+        return JSONResponse(status_code=SIMBAD_ERROR_STATUS[result["error"]], content=result)
+    return result
+
+
+@app.get("/api/images/search")
+def images_search(
+    q: str = Query(..., min_length=1, max_length=100, description="e.g. Orion Nebula"),
+    limit: int = Query(6, ge=1, le=20),
+):
+    return search_nasa_images(q, limit)
