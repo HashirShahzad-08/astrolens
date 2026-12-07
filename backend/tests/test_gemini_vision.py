@@ -9,15 +9,17 @@ Run from the project root:
   backend\\.venv\\Scripts\\python.exe backend\\tests\\test_gemini_vision.py
 """
 
-import re
+import sys
 from pathlib import Path
-from typing import Literal
 
 import httpx
 from google.genai import types
-from pydantic import BaseModel
 
 from gemini_helpers import generate
+
+# The schema and the confidence rules now live in backend/schemas.py.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from schemas import ImageAnalysis, apply_rules  # noqa: E402
 
 IMAGE_URL = "https://images-assets.nasa.gov/image/PIA04921/PIA04921~medium.jpg"
 IMAGE_PATH = Path(__file__).resolve().parent / "sample_andromeda.jpg"
@@ -32,29 +34,6 @@ PROMPT = (
     "or 'low' and frame specific objects strictly as unverified visual candidates."
 )
 
-# Matches catalog IDs like "M31", "M 42", "NGC 224", "IC 1396", "Messier 31".
-CATALOG_ID = re.compile(r"\b(M|NGC|IC|Messier)\s?\d+\b", re.IGNORECASE)
-
-
-# The exact shape we want Gemini's answer in.
-class VisionResult(BaseModel):
-    visible_features: list[str]
-    possible_categories: list[str]
-    confidence: Literal["low", "medium", "high"]
-    search_clues: list[str]
-    limitations: list[str]
-
-
-def clamp_confidence(result: VisionResult) -> VisionResult:
-    """Hard rule in code (not just the prompt): a specific catalog ID seen only
-    in a picture is an unverified candidate, so confidence can be at most 'medium'
-    until a SIMBAD lookup confirms it (that check comes on Day 3)."""
-    has_catalog_id = any(CATALOG_ID.search(category) for category in result.possible_categories)
-    if has_catalog_id and result.confidence == "high":
-        print("NOTE: Gemini said 'high' for a catalog ID -> capped to 'medium' (unverified).")
-        result.confidence = "medium"
-    return result
-
 
 # Step 1: download the image (only once).
 if not IMAGE_PATH.exists():
@@ -64,20 +43,23 @@ if not IMAGE_PATH.exists():
     IMAGE_PATH.write_bytes(response.content)
 print(f"Image: {IMAGE_PATH.name} ({IMAGE_PATH.stat().st_size // 1024} KB)")
 
-# Step 2: send image + instruction, asking for JSON that matches VisionResult.
+# Step 2: send image + instruction, asking for JSON that matches ImageAnalysis.
 image_part = types.Part.from_bytes(data=IMAGE_PATH.read_bytes(), mime_type="image/jpeg")
 config = types.GenerateContentConfig(
     response_mime_type="application/json",
-    response_schema=VisionResult,
+    response_schema=ImageAnalysis,
 )
 response, model_name = generate([image_part, PROMPT], config)
 print("Model used:", model_name)
 
-# Step 3: the SDK turns the JSON into a VisionResult object for us.
+# Step 3: the SDK turns the JSON into an ImageAnalysis object; then the code rules run.
 print("Gemini's raw confidence:", response.parsed.confidence)
-result: VisionResult = clamp_confidence(response.parsed)
+result, notes = apply_rules(response.parsed, user_object_name=None)
+for note in notes:
+    print("NOTE:", note)
 print("\nconfidence:", result.confidence)
-for field in ("visible_features", "possible_categories", "search_clues", "limitations"):
+print("needs_user_input:", result.needs_user_input, "| question:", result.question_for_user)
+for field in ("visible_features", "possible_categories", "possible_object_names", "search_clues", "limitations"):
     print(f"\n{field}:")
     for item in getattr(result, field):
         print("  -", item)

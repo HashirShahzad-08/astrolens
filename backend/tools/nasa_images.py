@@ -2,12 +2,17 @@
 NASA image tool: search the NASA Image and Video Library (no key needed).
 
 NASA's search sometimes returns pictures that are only loosely related, so we
-filter in Python: a picture is kept only if EVERY key word of the search
-appears in its title, keywords or description. Pictures with the key words in
+filter in Python: a picture is kept only if EVERY key term of the search
+appears in its title, keywords or description. Pictures with the key terms in
 their TITLE are listed first. If nothing matches, we return an empty list with
 a message, never unrelated pictures.
+
+Catalog-style names ("M 31", "NGC 224", "TRAPPIST-1") are kept together as ONE
+term, so "M 31" matches "M31", "M 31", "M-31" or "Messier 31", and NOT any text
+that merely contains the letter "m" and the number "31" somewhere.
 """
 
+import re
 from datetime import datetime, timezone
 
 import httpx
@@ -32,8 +37,26 @@ class InvalidImageQueryError(ValueError):
     """The search text or limit cannot be used."""
 
 
+# Letters followed by a number, e.g. "m 31", "ngc224", "trappist-1".
+CATALOG_STYLE = re.compile(r"\b([a-z]+)[\s-]?(\d+)\b")
+
+
 def _key_terms(query: str) -> list[str]:
-    return [word for word in query.lower().split() if word not in STOP_WORDS]
+    """The terms every picture must mention. Catalog-style IDs stay one term ("m 31")."""
+    text = query.lower()
+    terms = [f"{prefix} {number}" for prefix, number in CATALOG_STYLE.findall(text) if prefix not in STOP_WORDS]
+    remaining = CATALOG_STYLE.sub(" ", text)
+    terms += [word for word in re.findall(r"[a-z0-9]+", remaining) if len(word) > 1 and word not in STOP_WORDS]
+    return terms
+
+
+def _term_pattern(term: str) -> re.Pattern:
+    """How a term is matched: IDs as a whole ("m31", "m 31", "messier 31"); words at a word start."""
+    parts = term.split()
+    if len(parts) == 2 and parts[1].isdigit():
+        prefix = "(?:m|messier)" if parts[0] in ("m", "messier") else re.escape(parts[0])
+        return re.compile(rf"\b{prefix}[\s-]?{parts[1]}\b")
+    return re.compile(rf"\b{re.escape(term)}")
 
 
 def _searchable_text(data: dict) -> str:
@@ -83,10 +106,11 @@ def search_nasa_images(query: str, limit: int = 6) -> dict:
 
     items = response.json()["collection"]["items"]
 
-    # Relevance filter: every key word must appear somewhere in the item's text.
-    relevant = [item for item in items if all(t in _searchable_text(item["data"][0]) for t in terms)]
+    # Relevance filter: every key term must appear somewhere in the item's text.
+    patterns = [_term_pattern(term) for term in terms]
+    relevant = [item for item in items if all(p.search(_searchable_text(item["data"][0])) for p in patterns)]
     # Title matches first (sort is stable, so NASA's own order is kept within each group).
-    relevant.sort(key=lambda item: not all(t in (item["data"][0].get("title") or "").lower() for t in terms))
+    relevant.sort(key=lambda item: not all(p.search((item["data"][0].get("title") or "").lower()) for p in patterns))
 
     images = []
     for item in relevant[:limit]:

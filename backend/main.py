@@ -6,13 +6,17 @@ Start it from the backend/ folder:
 Then open http://127.0.0.1:8000/docs to try the routes in the browser.
 """
 
+from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, Query, Request
+from fastapi import FastAPI, File, Form, Header, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from google.genai import types
 
+from gemini_client import GeminiBadRequestError, GeminiError, GeminiKeyError, generate
+from schemas import ImageAnalysis, apply_rules
 from tools.exoplanets import (
     ExoplanetArchiveError,
     InvalidInputError,
@@ -32,7 +36,7 @@ app = FastAPI(title="AstroLens API")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
-    allow_methods=["GET"],
+    allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
 
@@ -58,6 +62,35 @@ def invalid_input(request: Request, error: ValueError):
 
 # The SIMBAD tool returns error results (instead of raising); map them to HTTP codes.
 SIMBAD_ERROR_STATUS = {"invalid_input": 400, "not_found": 404, "simbad_unavailable": 502}
+
+
+class UploadError(Exception):
+    """A problem with the uploaded file or form fields (wrong type, too big...)."""
+
+    def __init__(self, status_code: int, error: str, message: str):
+        super().__init__(message)
+        self.status_code, self.error, self.message = status_code, error, message
+
+
+@app.exception_handler(UploadError)
+def upload_error(request: Request, error: UploadError):
+    return JSONResponse(status_code=error.status_code, content={"error": error.error, "message": error.message})
+
+
+# Gemini errors never contain a key (see gemini_client.py). Most specific class wins.
+@app.exception_handler(GeminiKeyError)
+def gemini_key_error(request: Request, error: GeminiKeyError):
+    return JSONResponse(status_code=401, content={"error": "gemini_key_problem", "message": str(error)})
+
+
+@app.exception_handler(GeminiBadRequestError)
+def gemini_bad_request(request: Request, error: GeminiBadRequestError):
+    return JSONResponse(status_code=400, content={"error": "gemini_rejected_request", "message": str(error)})
+
+
+@app.exception_handler(GeminiError)
+def gemini_error(request: Request, error: GeminiError):
+    return JSONResponse(status_code=502, content={"error": "gemini_unavailable", "message": str(error)})
 
 
 # ---------- routes ----------
@@ -119,3 +152,252 @@ def images_search(
     limit: int = Query(6, ge=1, le=20),
 ):
     return search_nasa_images(q, limit)
+
+
+# ======================================================================
+# Image Investigation: POST /api/image/analyze
+# ======================================================================
+
+MAX_UPLOAD_BYTES = 8 * 1024 * 1024  # 8 MB
+ALLOWED_EXTENSIONS = (".jpg", ".jpeg", ".png")
+FACTS_TIME_BUDGET_SECONDS = 45  # how long we wait for SIMBAD + NASA images before answering anyway
+MAX_SIMBAD_LOOKUPS = 2
+NASA_IMAGES_TO_SHOW = 4
+
+# Runs SIMBAD and NASA image lookups at the same time. If SIMBAD is too slow, we answer
+# without it; the lookup keeps running here and fills the SIMBAD cache for next time.
+_lookup_pool = ThreadPoolExecutor(max_workers=4)
+
+ALWAYS_LIMITATIONS = [
+    "Retrieved NASA images are related search results. They are NOT verified to show "
+    "the same object as the uploaded image.",
+    "The AI interpretation is based on how the image looks. It is not a measurement.",
+]
+
+
+def _detect_image_type(data: bytes) -> str | None:
+    """Look at the file's first bytes (its 'signature'), not its name."""
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    return None
+
+
+def _read_upload(file: UploadFile) -> tuple[bytes, str]:
+    """Check the upload: allowed extension, real JPG/PNG signature, not empty, max 8 MB."""
+    filename = (file.filename or "").lower()
+    if not filename.endswith(ALLOWED_EXTENSIONS):
+        raise UploadError(400, "unsupported_file", "Only JPG, JPEG or PNG images are accepted.")
+    data = file.file.read(MAX_UPLOAD_BYTES + 1)  # read one byte more than allowed, to detect "too big"
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise UploadError(413, "file_too_large", "The image is larger than 8 MB. Please upload a smaller file.")
+    if not data:
+        raise UploadError(400, "empty_file", "The uploaded file is empty.")
+    mime_type = _detect_image_type(data)
+    if mime_type is None:
+        raise UploadError(
+            400, "not_an_image", "This file is not a real JPG or PNG image (its content does not match)."
+        )
+    return data, mime_type
+
+
+def _clean_user_key(header_value: str | None) -> str | None:
+    """Optional X-Gemini-Key header. Checked for shape only; never echoed back or stored."""
+    key = (header_value or "").strip()
+    if not key:
+        return None
+    if len(key) > 200 or not key.isascii() or not key.isprintable() or " " in key:
+        raise UploadError(400, "invalid_key_header", "The X-Gemini-Key header does not look like an API key.")
+    return key
+
+
+def _clean_object_name(value: str | None) -> str | None:
+    name = " ".join((value or "").split())
+    if len(name) > 100:
+        raise UploadError(400, "invalid_object_name", "object_name must be at most 100 characters.")
+    return name or None
+
+
+def _vision_prompt(object_name: str | None) -> str:
+    prompt = (
+        "You are an astronomy assistant looking at an uploaded image. Describe only what is visible. "
+        "Do NOT claim to be certain what the object is.\n"
+        "Fill in:\n"
+        "- visible_features: what can actually be seen.\n"
+        "- possible_categories: general kinds of object (e.g. spiral galaxy, emission nebula).\n"
+        "- possible_object_names: specific objects this COULD be. Each entry is ONE name or catalog ID "
+        "as used in astronomy catalogs (e.g. 'M 31' or 'Andromeda Galaxy', never both in one entry). "
+        "Use an empty list if you cannot suggest a specific object.\n"
+        "- confidence: low, medium or high.\n"
+        "- search_clues: short search phrases for finding related pictures in NASA's image library.\n"
+        "- limitations: what cannot be concluded from the image alone.\n"
+        "- needs_user_input and question_for_user: if you cannot suggest a specific object, set "
+        "needs_user_input to true and ask the user for the object's name or the image's source. "
+        "Otherwise set needs_user_input to false and question_for_user to null.\n"
+        "Never output 'high' confidence for specific catalog identifications (such as Messier or NGC "
+        "numbers) from visual inspection alone. Use 'medium' or 'low' and treat specific objects "
+        "strictly as unverified visual candidates.\n"
+        "Write plain text only: no LaTeX, MathJax or dollar-sign math. Write units in words, "
+        "e.g. 'Earth radii' or 'light-years'."
+    )
+    if object_name:
+        prompt += (
+            f"\nThe user says this object is \"{object_name}\". Treat this as the user's claim, not a fact: "
+            "say whether the visible features look consistent with it, and include it in possible_object_names."
+        )
+    return prompt
+
+
+def _unique(items: list[str]) -> list[str]:
+    """Remove repeats (ignoring upper/lower case), keep the order."""
+    result, seen = [], set()
+    for item in items:
+        if item and item.lower() not in seen:
+            seen.add(item.lower())
+            result.append(item)
+    return result
+
+
+def _names_to_look_up(object_name: str | None, candidates: list[str]) -> list[str]:
+    """User's name first, then Gemini's candidates; no duplicates; at most 2."""
+    return _unique(([object_name] if object_name else []) + candidates)[:MAX_SIMBAD_LOOKUPS]
+
+
+def _search_images_with_fallback(queries: list[str]) -> dict:
+    """Try each search until one finds relevant pictures.
+
+    NASA's search handles some names badly (e.g. "M 31" returns no Andromeda pictures,
+    while "Andromeda Galaxy" does), so we try the next name instead of giving up.
+    """
+    result, tried = None, []
+    for query in queries:
+        try:
+            result = search_nasa_images(query, NASA_IMAGES_TO_SHOW)
+        except InvalidImageQueryError:
+            continue  # e.g. a clue with no real search words
+        tried.append(query)
+        if result["images"]:
+            break
+    if result is None:
+        raise InvalidImageQueryError("None of the names or clues had words to search for.")
+    result["queries_tried"] = tried
+    return result
+
+
+@app.post("/api/image/analyze")
+def image_analyze(
+    file: UploadFile = File(..., description="JPG or PNG image, max 8 MB"),
+    object_name: str | None = Form(None, description="Optional: the object's name, if you know it"),
+    x_gemini_key: str | None = Header(None, description="Optional: your own Gemini API key"),
+):
+    image_bytes, mime_type = _read_upload(file)
+    object_name = _clean_object_name(object_name)
+    user_key = _clean_user_key(x_gemini_key)
+
+    # ---- Step 1: Gemini Vision -> ImageAnalysis (structured JSON) ----
+    config = types.GenerateContentConfig(response_mime_type="application/json", response_schema=ImageAnalysis)
+    contents = [types.Part.from_bytes(data=image_bytes, mime_type=mime_type), _vision_prompt(object_name)]
+    response, model_name = generate(contents, config, user_key=user_key)
+    gemini_answer = response.parsed
+    if gemini_answer is None:
+        raise GeminiError("Gemini's answer did not match the expected format. Please try again.")
+    analysis, rule_notes = apply_rules(gemini_answer, object_name)
+
+    # ---- Step 2: real data (SIMBAD facts + NASA images), at the same time ----
+    names = _names_to_look_up(object_name, analysis.possible_object_names)
+    # Image searches to try, best first: user's name, Gemini's names, then a search clue.
+    image_queries = _unique(
+        ([object_name] if object_name else []) + analysis.possible_object_names + analysis.search_clues[:1]
+    )[:4]
+    simbad_jobs = {name: _lookup_pool.submit(get_object_info, name) for name in names}
+    images_job = _lookup_pool.submit(_search_images_with_fallback, image_queries) if image_queries else None
+    jobs = list(simbad_jobs.values()) + ([images_job] if images_job else [])
+    if jobs:
+        wait(jobs, timeout=FACTS_TIME_BUDGET_SECONDS)
+
+    notes = list(rule_notes)
+    limitations = list(ALWAYS_LIMITATIONS)
+    if object_name:
+        limitations.append(
+            f"The object name '{object_name}' was typed by the user and has not been checked against the image."
+        )
+
+    simbad_results = []
+    found_objects = {}  # SIMBAD main name -> the name we searched for first
+    for name, job in simbad_jobs.items():
+        if not job.done():
+            result = {
+                "found": False,
+                "error": "simbad_timeout",
+                "query_name": name,
+                "message": f"SIMBAD did not answer within {FACTS_TIME_BUDGET_SECONDS} seconds. "
+                           "The lookup continues in the background; try again shortly for a cached result.",
+            }
+        else:
+            try:
+                result = job.result()
+            except Exception as error:  # unexpected problem: report it, never invent data
+                result = {"found": False, "error": "simbad_failed", "query_name": name,
+                          "message": f"SIMBAD lookup failed ({type(error).__name__})."}
+        if result["found"] and result["name"] in found_objects:
+            # e.g. "Andromeda Galaxy" and "M 31" are the same object: keep one copy only.
+            notes.append(
+                f"'{name}' is the same SIMBAD object as '{found_objects[result['name']]}' ({result['name']})."
+            )
+            continue
+        simbad_results.append(result)
+        if result["found"]:
+            found_objects[result["name"]] = name
+            limitations.append(
+                f"SIMBAD confirms that '{result['name']}' exists and provides its catalog facts, "
+                f"but it does NOT verify that the uploaded image shows {result['name']}."
+            )
+            if result["source"]["is_mirror"]:
+                notes.append(result["source"]["data_note"])
+        else:
+            notes.append(f"SIMBAD lookup for '{name}': {result['message']}")
+    if not names:
+        notes.append("No object name was given or suggested, so SIMBAD was not searched.")
+
+    if images_job is None:
+        nasa_images = None
+        notes.append("There was no name or search clue, so NASA images were not searched.")
+    elif not images_job.done():
+        nasa_images = {"error": "nasa_images_timeout", "message": "NASA Image Library did not answer in time."}
+        notes.append(nasa_images["message"])
+    else:
+        try:
+            nasa_images = images_job.result()
+            tried = ", ".join(f"'{q}'" for q in nasa_images["queries_tried"])
+            if nasa_images["images"]:
+                notes.append(f"NASA images were searched for: {tried} (showing results for '{nasa_images['query']}').")
+            else:
+                notes.append(f"NASA images were searched for: {tried}. No relevant pictures were found.")
+        except (NasaImagesError, InvalidImageQueryError) as error:
+            nasa_images = {"error": "nasa_images_failed", "message": str(error)}
+            notes.append(f"NASA image search failed: {error}")
+
+    notes.append("The uploaded image was analysed in memory and was not saved.")
+    notes = list(dict.fromkeys(notes))  # remove repeated notes, keep order
+
+    return {
+        "ai_interpretation": {
+            **analysis.model_dump(),
+            "confidence_from_gemini": gemini_answer.confidence,
+            "model": model_name,
+        },
+        "retrieved_facts": {
+            "simbad": simbad_results,
+            "nasa_images": nasa_images,
+        },
+        "notes": notes,
+        "limitations": limitations,
+        "input": {
+            "filename": file.filename,
+            "detected_type": mime_type,
+            "size_bytes": len(image_bytes),
+            "object_name_from_user": object_name,
+            "used_own_gemini_key": user_key is not None,
+        },
+    }

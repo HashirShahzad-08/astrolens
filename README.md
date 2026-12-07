@@ -50,8 +50,13 @@ cd backend
 | `GET /api/exoplanets/search` | Filters planets by `min_radius`, `max_radius` (Earth radii), `min_period`, `max_period` (days), `min_eq_temp`, `max_eq_temp` (K), `host_star`, `limit` (1–100) | http://127.0.0.1:8000/api/exoplanets/search?min_radius=0.8&max_radius=1.5&max_period=20 |
 | `GET /api/exoplanets/{name}` | Details for one planet (exact name) | http://127.0.0.1:8000/api/exoplanets/TRAPPIST-1%20e |
 | `GET /api/exoplanets/compare` | Compares 2–10 planets: size ratio, period ratio, and rank by closeness to 1 Earth radius | http://127.0.0.1:8000/api/exoplanets/compare?names=TRAPPIST-1%20d,TRAPPIST-1%20e,TRAPPIST-1%20f |
+| `GET /api/objects/{name}` | SIMBAD facts for a named object: type, RA/Dec, magnitudes and all published distances | http://127.0.0.1:8000/api/objects/M%2031 |
+| `GET /api/images/search` | NASA images for `q` (only relevant ones), `limit` 1–20 | http://127.0.0.1:8000/api/images/search?q=Orion%20Nebula&limit=6 |
+| `POST /api/image/analyze` | Upload a JPG/PNG (max 8 MB, form field `file`, optional `object_name`). Gemini describes it, then SIMBAD facts and NASA images are added. AI interpretation and retrieved facts are kept in separate sections. | Use the "Try it out" button on http://127.0.0.1:8000/docs |
 
 Missing values come back as `null`, never as a guess. Every response includes a `source` object that says where the data came from and when it was fetched.
+
+**Bring your own Gemini key (optional):** `POST /api/image/analyze` accepts your own Gemini API key in the `X-Gemini-Key` request header. If you leave it out, the server's `GEMINI_API_KEY` from `backend/.env` is used. Keys are never stored, logged or sent back in responses.
 
 ## Data sources
 
