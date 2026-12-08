@@ -1,0 +1,47 @@
+import { useEffect } from 'react'
+import { Outlet, useLocation } from 'react-router-dom'
+import { motion } from 'motion/react'
+import { useBackendHealth } from '../../hooks/useBackendHealth.js'
+import { CursorSparkles } from '../decor/CursorSparkles.jsx'
+import { StarField } from '../decor/StarField.jsx'
+import { TopNav } from './TopNav.jsx'
+
+// The frame around every page: star layer, top navigation, the page, cursor sparkles.
+export function AppLayout() {
+  const location = useLocation()
+  const health = useBackendHealth() // one shared backend check for the whole app
+
+  // Start each new page at the top.
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' })
+  }, [location.pathname])
+
+  return (
+    <div className="min-h-dvh">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[80] focus:rounded-full focus:bg-ink-800 focus:px-4 focus:py-2 focus:text-sm"
+      >
+        Skip to content
+      </a>
+
+      <StarField />
+      <TopNav health={health} />
+
+      <main id="main-content">
+        {/* Fade each page in. "isolate" keeps each page's background photo behind its own content. */}
+        <motion.div
+          key={location.pathname}
+          className="relative isolate"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.45, ease: 'easeOut' }}
+        >
+          <Outlet />
+        </motion.div>
+      </main>
+
+      <CursorSparkles />
+    </div>
+  )
+}

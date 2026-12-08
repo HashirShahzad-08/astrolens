@@ -1,0 +1,61 @@
+// Labels that make facts and AI text look clearly different everywhere in the app.
+// No colour (the interface is black and white), so they differ by line style, brightness and icon:
+//
+//   <RetrievedChip source="NASA Exoplanet Archive" href="https://..." />
+//       -> SOLID white outline, bright text, database icon: data from a real, named source.
+//   <AIInterpretationChip />
+//       -> DASHED grey outline, dimmer text, sparkle icon: text written by Gemini.
+//   <UnavailableChip />
+//       -> amber (the only colour, used for warnings): the source has no value, so we show none.
+import { CircleAlert, Database, Sparkles } from 'lucide-react'
+import { cn } from '../../lib/cn.js'
+
+const BASE =
+  'inline-flex items-center gap-1.5 px-2.5 py-1.5 font-mono text-[10px] font-medium uppercase leading-none tracking-[0.14em] whitespace-nowrap'
+
+export function RetrievedChip({ source, href, className }) {
+  const classes = cn(BASE, 'border border-fg/60 bg-white/[0.06] text-fg', className)
+  const content = (
+    <>
+      <Database aria-hidden="true" className="size-3 shrink-0" strokeWidth={2} />
+      <span>Retrieved</span>
+      <span aria-hidden="true" className="text-fg-faint">
+        ·
+      </span>
+      <span className="truncate normal-case tracking-normal">{source}</span>
+    </>
+  )
+
+  if (href) {
+    return (
+      <a
+        href={href}
+        target="_blank"
+        rel="noreferrer"
+        title={`Open the source: ${source}`}
+        className={cn(classes, 'transition-colors hover:bg-white/15')}
+      >
+        {content}
+      </a>
+    )
+  }
+  return <span className={classes}>{content}</span>
+}
+
+export function AIInterpretationChip({ className }) {
+  return (
+    <span className={cn(BASE, 'border border-dashed border-fg/35 text-fg-muted', className)}>
+      <Sparkles aria-hidden="true" className="size-3 shrink-0" strokeWidth={2} />
+      <span>AI interpretation</span>
+    </span>
+  )
+}
+
+export function UnavailableChip({ label = 'Unavailable', className }) {
+  return (
+    <span className={cn(BASE, 'border border-warn-400/50 bg-warn-400/10 text-warn-300', className)}>
+      <CircleAlert aria-hidden="true" className="size-3 shrink-0" strokeWidth={2} />
+      <span>{label}</span>
+    </span>
+  )
+}

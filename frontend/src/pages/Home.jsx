@@ -1,0 +1,56 @@
+import { HeroSection } from '../components/home/HeroSection.jsx'
+import { HomeFooter } from '../components/home/HomeFooter.jsx'
+import { InvestigationShowcase } from '../components/home/InvestigationShowcase.jsx'
+import { AgentTimelineDemo } from '../components/illustrations/AgentTimelineDemo.jsx'
+import { ExoplanetChartDemo } from '../components/illustrations/ExoplanetChartDemo.jsx'
+import { FeatureSplit } from '../components/ui/FeatureSplit.jsx'
+import { OutlineButton } from '../components/ui/OutlineButton.jsx'
+
+// Home: full-screen sections on black (only the star layer behind them).
+// After the hero, the three feature sections alternate: media right, left, right.
+// The animations are the same components the feature pages use. Each one runs only
+// while its section is on screen, and only one illustration runs at a time.
+// No scientific numbers here on purpose: real data appears only once it comes from the backend.
+export default function Home() {
+  return (
+    <>
+      {/* Rotating Jupiter */}
+      <HeroSection />
+
+      {/* 1. Text left; rotating galaxy + upload-to-result illustration right */}
+      <FeatureSplit
+        fullScreen
+        mediaSide="right"
+        title="Image Investigation"
+        action={<OutlineButton to="/image-investigation">Explore</OutlineButton>}
+        media={<InvestigationShowcase />}
+      >
+        <p>Upload a sky photo. AstroLens describes it, then checks real catalogues.</p>
+      </FeatureSplit>
+
+      {/* 2. Exoplanet chart illustration left; text right */}
+      <FeatureSplit
+        fullScreen
+        mediaSide="left"
+        title="Space Explorer"
+        action={<OutlineButton to="/space-explorer">Explore</OutlineButton>}
+        media={<ExoplanetChartDemo />}
+      >
+        <p>Search and compare real exoplanets from the NASA Exoplanet Archive.</p>
+      </FeatureSplit>
+
+      {/* 3. Text left; agent timeline illustration right */}
+      <FeatureSplit
+        fullScreen
+        mediaSide="right"
+        title="AI Scientist"
+        action={<OutlineButton to="/ai-scientist">Explore</OutlineButton>}
+        media={<AgentTimelineDemo />}
+      >
+        <p>Ask a question. Gemini picks the tools; the data stays real.</p>
+      </FeatureSplit>
+
+      <HomeFooter />
+    </>
+  )
+}

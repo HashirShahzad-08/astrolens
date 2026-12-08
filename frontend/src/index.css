@@ -1,0 +1,147 @@
+@import "tailwindcss";
+
+/* =====================================================================
+   ASTROLENS THEME
+   Every colour, font, spacing token and animation lives here. Tailwind
+   turns each variable into utility classes, for example:
+     --color-fg-muted  ->  text-fg-muted, border-fg-muted
+     --font-display    ->  font-display
+     --spacing-nav     ->  h-nav, pt-nav
+   The interface itself is only black, white and grey: the only colour
+   on screen comes from the NASA photographs. Amber is ONLY for warnings
+   and "unavailable".
+   ===================================================================== */
+@theme {
+  /* ---------- Fonts (loaded from Google Fonts in index.html) ---------- */
+  --font-display: "Barlow Semi Condensed", "Barlow", ui-sans-serif, system-ui, sans-serif; /* headlines, nav, labels */
+  --font-sans: "Barlow", ui-sans-serif, system-ui, sans-serif; /* body text */
+  --font-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, monospace; /* numbers, units, IDs */
+
+  /* ---------- Black and neutral greys (no blue tint) ---------- */
+  --color-ink-950: #000000; /* page background */
+  --color-ink-900: #0a0a0a;
+  --color-ink-800: #141414;
+  --color-ink-700: #1f1f1f;
+
+  /* ---------- Text ---------- */
+  --color-fg: #ffffff; /* main text */
+  --color-fg-muted: #bdbdbd; /* secondary text (light grey) */
+  --color-fg-faint: #7d7d7d; /* captions, hints */
+
+  /* ---------- Lines (thin 1px borders) ---------- */
+  --color-hairline: rgb(255 255 255 / 0.12);
+  --color-hairline-strong: rgb(255 255 255 / 0.35);
+
+  /* ---------- Amber: ONLY for warnings and "unavailable" ---------- */
+  --color-warn-200: #fde4b0;
+  --color-warn-300: #f8cd7a;
+  --color-warn-400: #f0b14a;
+  --color-warn-500: #d9921f;
+
+  /* ---------- Spacing / layout ---------- */
+  --spacing-nav: 4.5rem; /* height of the top navigation bar */
+  --spacing-gutter: clamp(1.25rem, 4vw, 4rem); /* page side padding */
+  --container-content: 90rem; /* max content width: max-w-content */
+
+  /* ---------- Animations ---------- */
+  --animate-pulse-ring: pulse-ring 2.4s ease-out infinite;
+  /* Home hero (CSS planet, used on phones): the Jupiter map slides one full map width = one turn, every 60 s. */
+  --animate-planet-spin: planet-spin 60s linear infinite;
+  /* Rotating galaxy: one turn every 60 s, anticlockwise so its arms trail. */
+  --animate-galaxy-spin: galaxy-spin 60s linear infinite;
+  /* Illustrations: a scan line moving down over a thumbnail. */
+  --animate-scan: scan 1s ease-in-out infinite;
+
+  @keyframes pulse-ring {
+    0% {
+      transform: scale(1);
+      opacity: 0.7;
+    }
+    100% {
+      transform: scale(2.6);
+      opacity: 0;
+    }
+  }
+
+  @keyframes planet-spin {
+    from {
+      transform: translateX(-50%);
+    }
+    to {
+      transform: translateX(0);
+    }
+  }
+
+  @keyframes galaxy-spin {
+    to {
+      transform: rotate(-360deg);
+    }
+  }
+
+  @keyframes scan {
+    0% {
+      top: 0%;
+      opacity: 0;
+    }
+    15%,
+    85% {
+      opacity: 1;
+    }
+    100% {
+      top: 100%;
+      opacity: 0;
+    }
+  }
+}
+
+/* ---------- Page-wide base styles ---------- */
+@layer base {
+  html {
+    color-scheme: dark;
+    background-color: var(--color-ink-950);
+    scroll-behavior: smooth;
+  }
+
+  /* No background on body: the fixed star layer (StarField) sits behind it. */
+  body {
+    min-height: 100dvh;
+    font-family: var(--font-sans);
+    color: var(--color-fg);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  ::selection {
+    background: rgb(255 255 255 / 0.25);
+    color: var(--color-fg);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-fg);
+    outline-offset: 3px;
+  }
+}
+
+/* ---------- Small uppercase label style: navigation, buttons, small labels ---------- */
+@utility caps {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.75rem;
+  line-height: 1;
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+}
+
+/* ---------- Respect "reduce motion" in the operating system ---------- */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
