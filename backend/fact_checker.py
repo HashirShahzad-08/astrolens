@@ -316,7 +316,7 @@ def extract_numbers(text: str, names: dict[str, set]) -> tuple[list[dict], list[
 
         wording = masked[sentence_start:sentence_end].lower()
         numbers.append({
-            "text": text[start:end], "written": written, "value": value, "quantity": quantity,
+            "text": text[start:end], "start": start, "end": end, "written": written, "value": value, "quantity": quantity,
             "owners": owners, "sentence_objects": sorted(sentence_objects),
             "uncertainty_side": uncertainty_side,
             "compares": bool(re.search(COMPARISON_WORDS, wording)),
@@ -444,7 +444,10 @@ def _derived(number: dict, facts: list[dict]):
 
 def check_number(number: dict, facts: list[dict], evidence: list[str]) -> dict:
     """VERIFIED, DERIVED or UNVERIFIED for one number, with what it matched."""
-    out = {"text": number["text"], "value": number["value"], "quantity": number["quantity"],
+    # start/end: where the number is in the section's text (text[start:end] == text), so the page
+    # can mark exactly these characters without changing the report.
+    out = {"text": number["text"], "start": number["start"], "end": number["end"],
+           "value": number["value"], "quantity": number["quantity"],
            "status": "unverified", "matched": None, "note": ""}
     owners = set(number["owners"])
 

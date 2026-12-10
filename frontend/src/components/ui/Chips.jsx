@@ -53,9 +53,13 @@ export function AIInterpretationChip({ className }) {
   )
 }
 
-export function UnavailableChip({ label = 'Unavailable', className }) {
+// compact: narrower spacing, for tight tables (same look otherwise).
+const COMPACT_BASE =
+  'inline-flex items-center gap-1 px-1.5 py-1 font-mono text-[9px] font-medium uppercase leading-none tracking-[0.06em] whitespace-nowrap'
+
+export function UnavailableChip({ label = 'Unavailable', className, compact = false }) {
   return (
-    <span className={cn(BASE, 'border border-warn-400/50 bg-warn-400/10 text-warn-300', className)}>
+    <span className={cn(compact ? COMPACT_BASE : BASE, 'border border-warn-400/50 bg-warn-400/10 text-warn-300', className)}>
       <CircleAlert aria-hidden="true" className="size-3 shrink-0" strokeWidth={2} />
       <span>{label}</span>
     </span>

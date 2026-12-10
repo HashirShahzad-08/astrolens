@@ -94,7 +94,7 @@ For each number in the report the checker works out **who** it is about (the pla
 
 Not checked (listed as `ignored`, with the reason): call ids (`call_1`), list numbering, numbers inside names (TRAPPIST-**1** e), ordinals, years that match no retrieved discovery year, and Earth's own reference value ("closest to 1 Earth radius"). Numbers written as words are not read. Values in units the data does not use (light-years, hours) are `unverified`, because nothing is converted.
 
-Shape: `fact_check = {ok, summary: {checked, verified, derived, unverified, ignored}, sections: [{section, numbers: [{text, value, quantity, status, matched: {call_id, planet, field, retrieved_value} or null, note}], ignored}], method}`. It is in `/api/agent/run`, the stream's `report` event, follow-up answers and the session history. If the checker itself fails, the answer still arrives with `fact_check.ok = false` and a note.
+Shape: `fact_check = {ok, summary: {checked, verified, derived, unverified, ignored}, sections: [{section, numbers: [{text, start, end, value, quantity, status, matched: {call_id, planet, field, retrieved_value} or null, note}], ignored}], method}`. It is in `/api/agent/run`, the stream's `report` event, follow-up answers and the session history. If the checker itself fails, the answer still arrives with `fact_check.ok = false` and a note.
 
 Limits: it matches by nearby words, so an unusual sentence can be attributed to the wrong planet (usually it then shows as `unverified` with an explanation). `verified` means "this number is in the retrieved data", not that the science behind a sentence is right.
 
@@ -131,7 +131,7 @@ backend\.venv\Scripts\python.exe backend\tests\fake_agent_server.py
 # second terminal:
 cd frontend; $env:VITE_API_BASE_URL = "http://127.0.0.1:8001"; npm run dev
 ```
-Questions containing "timeout" or "limit" show those error screens. Stop it with Ctrl+C, and close that terminal
+Questions containing "timeout" or "limit" show those error screens; "checkfail" shows a report whose fact-check could not run. A normal question shows a report with every fact-check mark (verified, derived, unverified), computed by the real `fact_checker.py` on the FAKE data. Stop it with Ctrl+C, and close that terminal
 (or remove `$env:VITE_API_BASE_URL`) before using the real backend again.
 
 ## Testing

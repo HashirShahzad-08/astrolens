@@ -30,7 +30,8 @@ function PlanetTooltip({ active, payload }) {
 
 // Scatter of radius (Earth radii) against orbital period (days, log scale). Only planets that have
 // BOTH values are drawn; the others are counted and the count is shown, never guessed.
-export function RadiusPeriodChart({ planets, selected }) {
+// showSelected=false hides the "selected" legend entry (pages where planets cannot be selected).
+export function RadiusPeriodChart({ planets, selected = [], showSelected = true }) {
   const plotted = planets.filter((p) => p.pl_rade != null && p.pl_orbper != null && p.pl_orbper > 0)
   const skipped = planets.length - plotted.length
   const normal = plotted.filter((p) => !selected.includes(p.pl_name))
@@ -103,9 +104,11 @@ export function RadiusPeriodChart({ planets, selected }) {
         <span className="inline-flex items-center gap-2">
           <span className="size-2 rounded-full bg-[#8a8a8a]" /> planet ({normal.length})
         </span>
-        <span className="inline-flex items-center gap-2">
-          <span className="size-2 rotate-45 bg-white" /> selected ({chosen.length})
-        </span>
+        {showSelected && (
+          <span className="inline-flex items-center gap-2">
+            <span className="size-2 rotate-45 bg-white" /> selected ({chosen.length})
+          </span>
+        )}
         <span>
           {skipped > 0
             ? `${skipped} of ${planets.length} planet${planets.length === 1 ? '' : 's'} not plotted (radius or period unavailable).`

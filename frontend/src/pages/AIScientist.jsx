@@ -92,6 +92,7 @@ export default function AIScientist() {
             report: data.report,
             steps: (data.steps ?? []).map(toRow),
             retrieved_data: data.retrieved_data,
+            fact_check: data.fact_check ?? null, // the backend's Report Fact-Checker result
             notes: data.notes,
             gemini_calls_used: data.gemini_calls_used,
             model: data.model,

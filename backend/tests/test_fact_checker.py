@@ -140,6 +140,11 @@ check("finding 1: radius and period of TEST-FIXTURE-1 d verified",
       f1["0.788"]["status"] == f1["4.05"]["status"] == "verified"
       and f1["0.788"]["matched"]["planet"] == "TEST-FIXTURE-1 d")
 
+texts = {"summary": REPORT["summary"], **{f"finding {i}": f["statement"] for i, f in enumerate(REPORT["findings"], 1)},
+         **{f"comparison note {i}": n for i, n in enumerate(REPORT["comparison_notes"], 1)}}
+check("every number's start/end point at exactly its text in the report (for inline marks)",
+      all(texts[sec["section"]][n["start"]:n["end"]] == n["text"] for sec in fc["sections"] for n in sec["numbers"]))
+
 print("\n=== A2. Planted wrong number and a different planet's value ===")
 f2, _ = numbers_of(fc, "finding 2")
 check("planted wrong number 7.5 days is UNVERIFIED", f2["7.5"]["status"] == "unverified" and f2["7.5"]["matched"] is None,

@@ -4,9 +4,12 @@ import { RetrievedChip, UnavailableChip } from '../ui/Chips.jsx'
 
 // A value from the archive, or the UNAVAILABLE chip when the archive has none.
 // The hover title shows the exact archive value (the cell may show it rounded).
-export function Value({ value, decimals = 3, className }) {
+// compact: a narrower UNAVAILABLE chip, for tight tables.
+const SMALL_CHIP = 'px-2 py-1 text-[9px]'
+
+export function Value({ value, decimals = 3, className, compact = false }) {
   const text = formatNumber(value, decimals)
-  if (text === null) return <UnavailableChip className="px-2 py-1 text-[9px]" />
+  if (text === null) return compact ? <UnavailableChip compact /> : <UnavailableChip className={SMALL_CHIP} />
   return (
     <span title={String(value)} className={cn('font-mono tabular-nums', className)}>
       {text}
@@ -15,8 +18,9 @@ export function Value({ value, decimals = 3, className }) {
 }
 
 // Plain text that may be missing (host star, discovery method...).
-export function TextValue({ value }) {
-  if (value === null || value === undefined || value === '') return <UnavailableChip className="px-2 py-1 text-[9px]" />
+export function TextValue({ value, compact = false }) {
+  if (value === null || value === undefined || value === '')
+    return compact ? <UnavailableChip compact /> : <UnavailableChip className={SMALL_CHIP} />
   return <span>{value}</span>
 }
 

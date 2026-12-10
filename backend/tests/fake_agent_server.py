@@ -14,7 +14,10 @@ It listens on http://127.0.0.1:8001. Then start the frontend pointed at it (Powe
     cd frontend; $env:VITE_API_BASE_URL = "http://127.0.0.1:8001"; npm run dev
 
 AI Scientist (POST /api/agent/stream): pick a scenario with words in the question:
-    (normal question)   -> 3 tool steps (one fails), then a report
+    (normal question)   -> 3 tool steps (one fails), then a report with a fact_check made by the
+                           REAL backend/fact_checker.py on the FAKE data (verified, derived and
+                           unverified numbers)
+    "checkfail"         -> the same report, but the fact-checker "fails" (fact_check.ok = false)
     "timeout"           -> 1 step, then a Gemini timeout error (502)
     "limit"             -> the daily Gemini limit is reached at once (429)
 
@@ -31,15 +34,22 @@ if __name__ != "__main__":
     raise ImportError("fake_agent_server.py is a UI test tool (FAKE DATA). Run it as a script; never import it.")
 
 import asyncio
+import copy
 import hashlib
 import json
+import sys
 import uuid
+from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI, File, Form, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
+
+# The REAL fact-checker (plain Python, no Gemini), so fact_check has exactly its structure.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import fact_checker  # noqa: E402
 
 PORT = 8001
 STEP_DELAY = 0.9  # seconds between events, so you can watch the steps appear
@@ -90,32 +100,75 @@ def fake_steps(first: int) -> list[dict]:
     ]
 
 
-def fake_report(question: str, session_id: str, steps: list[dict]) -> dict:
+def fake_planet(name, radius, period, mass, basis, provenance, eqt, err=(0.05, -0.04)):
+    """FAKE planet row with the same columns as the real exoplanet tools."""
+    return {"pl_name": name, "hostname": name.rsplit(" ", 1)[0].replace("PLANET", "STAR"),
+            "pl_rade": radius, "pl_radeerr1": err[0] if radius is not None else None,
+            "pl_radeerr2": err[1] if radius is not None else None,
+            "pl_bmasse": mass, "pl_bmasseerr1": 0.2 if mass is not None and provenance == "Mass" else None,
+            "pl_bmasseerr2": -0.18 if mass is not None and provenance == "Mass" else None,
+            "pl_bmassprov": provenance, "mass_basis": basis, "pl_orbper": period, "pl_eqt": eqt,
+            "pl_insol": None, "st_teff": 3400, "st_rad": 0.3, "sy_dist": 40.5, "disc_year": 2019,
+            "discoverymethod": "Transit", "ra": 10.0, "dec": -20.0, "st_spectype": None}
+
+
+def fake_report(question: str, session_id: str, steps: list[dict], checker_fails: bool = False) -> dict:
     ok_ids = [s["id"] for s in steps if s["ok"]]
+    planets = [
+        fake_planet("FAKE-PLANET-1 b", 1.02, 4.1, 1.1, "measured mass", "Mass", 288),
+        fake_planet("FAKE-PLANET-2 c", 0.87, 12.35, None, None, None, None),
+        fake_planet("FAKE-PLANET-3 d", 1.31, None, 2.4,
+                    "estimated from a mass-radius relation, not directly measured", "M-R relationship", 412),
+    ]
+    report = {
+        "title": "FAKE REPORT (UI test only)",
+        "summary": ("FAKE DATA: this report is made up to test the page layout. FAKE-PLANET-1 b has a radius of "
+                    "1.02 Earth radii (+0.05 / -0.04) and orbits in 4.1 days."),
+        "findings": [
+            {"statement": "FAKE: FAKE-PLANET-1 b has a radius of 1.02 Earth radii.", "kind": "retrieved",
+             "evidence": [ok_ids[1]]},
+            {"statement": "FAKE: 3 planets matched the radius filter.", "kind": "retrieved", "evidence": [ok_ids[0]]},
+            # planted wrong number (UNVERIFIED): the FAKE row says 12.35 days
+            {"statement": "FAKE: FAKE-PLANET-2 c orbits its star in 9.8 days.", "kind": "retrieved",
+             "evidence": [ok_ids[0]]},
+            # a number that belongs to another planet (UNVERIFIED, the note says which)
+            {"statement": "FAKE: FAKE-PLANET-3 d has a radius of 0.87 Earth radii.", "kind": "retrieved",
+             "evidence": [ok_ids[0]]},
+            {"statement": "FAKE: its short period suggests it orbits close to its star.", "kind": "interpretation",
+             "evidence": [ok_ids[1]]},
+        ],
+        "comparison_notes": [
+            # DERIVED: 1.31 / 0.87 and 1.02 - 0.87
+            "FAKE: FAKE-PLANET-3 d is 1.51 times larger than FAKE-PLANET-2 c.",
+            "FAKE: FAKE-PLANET-1 b is 0.15 Earth radii larger than FAKE-PLANET-2 c, which is smaller than "
+            "the stated uncertainties allow us to rank clearly.",
+        ],
+        "missing_data": ["FAKE: mass of FAKE-PLANET-2 c is not in the source.",
+                         "FAKE: orbital period of FAKE-PLANET-3 d is not in the source."],
+        "limitations": ["FAKE: this is test data only."],
+        "suggested_follow_ups": ["FAKE follow-up: what is its host star?", "FAKE follow-up: compare all three"],
+    }
+    retrieved = {
+        ok_ids[0]: {"tool": "search_exoplanets", "arguments": steps[0]["arguments"],
+                    "result": {"planets": copy.deepcopy(planets), "count": 3, "total_matches": 3}, "source": FAKE_SOURCE},
+        ok_ids[1]: {"tool": "get_exoplanet_details", "arguments": steps[1]["arguments"],
+                    "result": {"found": True, "planet": copy.deepcopy(planets[0])}, "source": FAKE_SOURCE},
+    }
+    notes = ["FAKE note: a link that was not in the tool results was removed."]
+    if checker_fails:  # the REAL failure path: a broken input makes the checker raise inside safe_fact_check
+        fact_check, note = fact_checker.safe_fact_check({**report, "findings": 5}, retrieved)
+    else:
+        fact_check, note = fact_checker.safe_fact_check(report, retrieved)
+    if note:
+        notes.append(note)
     return {
         "session_id": session_id,
         "question": question,
         "steps": steps,
-        "report": {
-            "title": "FAKE REPORT (UI test only)",
-            "summary": "FAKE DATA: this report is made up to test the page layout. FAKE-PLANET-1 b is about Earth-sized.",
-            "findings": [
-                {"statement": "FAKE: FAKE-PLANET-1 b has a radius of 1.02 Earth radii.", "kind": "retrieved",
-                 "evidence": [ok_ids[1]]},
-                {"statement": "FAKE: 3 planets matched the radius filter.", "kind": "retrieved", "evidence": [ok_ids[0]]},
-                {"statement": "FAKE: its short period suggests it orbits close to its star.", "kind": "interpretation",
-                 "evidence": [ok_ids[1]]},
-            ],
-            "comparison_notes": ["FAKE: FAKE-PLANET-1 b is 2% larger than Earth by radius."],
-            "missing_data": ["FAKE: mass of FAKE-PLANET-2 c is not in the source."],
-            "limitations": ["FAKE: this is test data only."],
-            "suggested_follow_ups": ["FAKE follow-up: what is its host star?", "FAKE follow-up: compare all three"],
-        },
-        "retrieved_data": {
-            ok_ids[0]: {"tool": "search_exoplanets", "arguments": steps[0]["arguments"], "result": {}, "source": FAKE_SOURCE},
-            ok_ids[1]: {"tool": "get_exoplanet_details", "arguments": steps[1]["arguments"], "result": {}, "source": FAKE_SOURCE},
-        },
-        "notes": ["FAKE note: a link that was not in the tool results was removed."],
+        "report": report,
+        "retrieved_data": retrieved,
+        "fact_check": fact_check,
+        "notes": notes,
         "gemini_calls_used": 4,
         "tool_calls_used": 3,
         "model": "FAKE-MODEL",
@@ -158,7 +211,7 @@ async def stream(body: Question):
         else:
             yield sse("status", {"stage": "Gemini call 3 (report)"})
             await asyncio.sleep(STEP_DELAY)
-            yield sse("report", fake_report(body.question, session_id, steps))
+            yield sse("report", fake_report(body.question, session_id, steps, checker_fails="checkfail" in text))
         yield sse("done", {})
 
     return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
