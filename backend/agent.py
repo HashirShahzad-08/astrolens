@@ -39,6 +39,7 @@ from typing import Callable
 from google.genai import types
 
 from gemini_client import TIMEOUT_ERRORS, CallCounter, GeminiError, generate
+import fact_checker
 from schemas import AgentReport, apply_report_rules
 from tools.exoplanets import compare_exoplanets, get_exoplanet_details, search_exoplanets
 from tools.nasa_images import search_nasa_images
@@ -101,6 +102,7 @@ Rules:
 9. Mass wording follows the data's provenance (pl_bmassprov, explained in the "mass_basis" field). Use the word "measured" only when the provenance supports it ("Mass", or "Msini" which is a measured MINIMUM mass). If the provenance is "M-R relationship" or otherwise estimated, write "estimated from a mass-radius relation, not directly measured". If the provenance is missing, write "mass value (method not stated in the retrieved data)".
 10. Spectral types (for example K dwarf, M dwarf, G-type star) may be stated as facts only if st_spectype was retrieved for that star (not null). Otherwise any such statement is an interpretation and must be labelled as one.
 11. In the summary and comparison notes, start every sentence that is not directly supported by retrieved data with "Interpretation:".
+12. When ranking or tying planets, compare the differences with the reported measurement uncertainties. If two values are within each other's uncertainty, say so (for example "the difference is smaller than the measurement uncertainty"), and never present a ranking among such values as a clear order.
 
 Tool tips:
 - search_exoplanets sorts ALL matching planets, then returns the first `limit`. When the user asks for the planets closest to Earth in size, use sort_by="closest_to_earth_radius", and say that the ranking only covers the planets that match the filters and is cut at the search limit (see the result's sort_note and total_matches). compare_exoplanets can then compare the top candidates in detail (ratios, ties, mass notes).
@@ -120,6 +122,7 @@ REPORT_INSTRUCTIONS = """Write the final research report as JSON that matches th
 - Mass wording must follow each planet's mass_basis (rule 9). Spectral types only as retrieved facts if st_spectype is not null (rule 10). Give uncertainties when available.
 - In summary and comparison_notes, start each sentence not directly supported by retrieved data with "Interpretation:".
 - If compare_exoplanets reports ties or mass_notes, mention them (ties are exact at full precision, not rounding).
+- Rankings and ties (rule 12): when the differences between planets are smaller than their measurement uncertainties, say so, and do not present that order as clear.
 - missing_data: values that were null or unavailable, and tools that failed.
 - limitations: what this data cannot show (for example that a search returned only a sample).
 - suggested_follow_ups: 2-4 short follow-up questions.
@@ -783,6 +786,7 @@ class _AgentRun:
             "gemini_calls_used": self.counter.used,
             "tool_calls_used": self.tool_calls_used,
             "model": self.model,
+            "fact_check": None,  # filled in by run_agent once a report exists (see fact_checker.py)
         }
 
 
@@ -834,8 +838,14 @@ def run_agent(question: str, session_id: str | None = None, user_key: str | None
         sessions.finish(session)
 
     result = run.result(report)
+    # Fact-check every number in the report against the retrieved data (Python only, no Gemini).
+    # The report text is never changed; a bug in the checker only adds a note.
+    result["fact_check"], fact_check_note = fact_checker.safe_fact_check(report, result["retrieved_data"])
+    if fact_check_note:
+        result["notes"].append(fact_check_note)
     turn.update(steps=result["steps"], report=report, notes=result["notes"],
-                gemini_calls_used=result["gemini_calls_used"], stopped=None)
+                gemini_calls_used=result["gemini_calls_used"], stopped=None,
+                fact_check=copy.deepcopy(result["fact_check"]))
     session.turns.append(turn)
     return result
 

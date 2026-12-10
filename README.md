@@ -56,7 +56,7 @@ cd backend
 | `GET /api/objects/{name}` | SIMBAD facts for a named object: type, RA/Dec, magnitudes and all published distances | http://127.0.0.1:8000/api/objects/M%2031 |
 | `GET /api/images/search` | NASA images for `q` (only relevant ones), `limit` 1–20 | http://127.0.0.1:8000/api/images/search?q=Orion%20Nebula&limit=6 |
 | `POST /api/image/analyze` | Upload a JPG/PNG (max 8 MB, form field `file`, optional `object_name`). Gemini describes it, then SIMBAD facts and NASA images are added. AI interpretation and retrieved facts are kept in separate sections. | Use the "Try it out" button on http://127.0.0.1:8000/docs |
-| `POST /api/agent/run` | The AI Scientist. JSON body `{"question": "...", "session_id": "..."}` (`session_id` only for a follow-up). Returns `session_id`, `steps`, `report`, `retrieved_data`, `notes`, `gemini_calls_used`. See below. | Use "Try it out" on http://127.0.0.1:8000/docs |
+| `POST /api/agent/run` | The AI Scientist. JSON body `{"question": "...", "session_id": "..."}` (`session_id` only for a follow-up). Returns `session_id`, `steps`, `report`, `retrieved_data`, `fact_check`, `notes`, `gemini_calls_used`. See below. | Use "Try it out" on http://127.0.0.1:8000/docs |
 | `POST /api/agent/stream` | The same AI Scientist run, sent **live** as Server-Sent Events (used by the AI Scientist page). Events in order: `start` (session_id), `status` (which Gemini call), `step_started` and `step` (each tool call: id, tool, arguments, summary, duration, ok), then `report` (the same JSON as `/api/agent/run`) **or** `error` (message, status, steps so far), then `done`. Problems before the run starts (empty question, unknown session) are normal JSON errors (400/404/409). | — |
 | `GET /api/agent/session/{id}` | Everything in one session: each question, its steps and report, and all retrieved data. Sessions last 2 hours after their last question. | — |
 
@@ -76,8 +76,27 @@ Missing values come back as `null`, never as a guess. Numbers keep the archive's
 
    Gemini is also told to: use "measured" only when the mass provenance supports it, show uncertainties when available, start every unsupported sentence in the summary and comparison notes with "Interpretation:", and use `sort_by="closest_to_earth_radius"` (saying the ranking is limited to the search limit) for "closest to Earth in size" questions.
 4. **Data.** The backend attaches `retrieved_data` itself: the actual tool results, grouped by call id, each with its source (name, URL, retrieved time). Gemini never writes these tables.
+5. **Fact-check.** `fact_checker.py` (plain Python, no AI) checks every number in the summary, findings and comparison notes against `retrieved_data` and attaches the result as `fact_check`. It never changes the report. See below.
+
+Gemini is also told (rule 12) that when it ranks or ties planets it must say when the differences are smaller than the measurement uncertainties, and never present such a ranking as a clear order.
 
 Each step in `steps` shows the call id, tool, arguments, a one-line result summary, how long it took and whether it failed. Unknown tools or bad arguments become an error result for Gemini (never a crash, never made-up data).
+
+### Report Fact-Checker (`backend/fact_checker.py`)
+
+For each number in the report the checker works out **who** it is about (the planet or object named just before it in the same sentence) and **what** it is (from the unit after it, such as "Earth radii", "days", "K", "parsecs", or a word before it, such as "period of"). Then:
+
+| Status | Meaning |
+|---|---|
+| `verified` | Equals a retrieved value for the same object and quantity, within the precision it is written at (0.92 accepts 0.915–0.925; 6.1 accepts 6.05–6.15), or a number the tools computed themselves (compare ratios, distance from 1 Earth radius, `total_matches`, counts). |
+| `derived` | Equals a ratio or difference of two retrieved values of the same quantity (e.g. "1.17 times larger" = 0.920 / 0.788). The two values are shown. |
+| `unverified` | Not found for that object and quantity. If it matches a **different** planet or quantity, the note says what it matched instead. |
+
+Not checked (listed as `ignored`, with the reason): call ids (`call_1`), list numbering, numbers inside names (TRAPPIST-**1** e), ordinals, years that match no retrieved discovery year, and Earth's own reference value ("closest to 1 Earth radius"). Numbers written as words are not read. Values in units the data does not use (light-years, hours) are `unverified`, because nothing is converted.
+
+Shape: `fact_check = {ok, summary: {checked, verified, derived, unverified, ignored}, sections: [{section, numbers: [{text, value, quantity, status, matched: {call_id, planet, field, retrieved_value} or null, note}], ignored}], method}`. It is in `/api/agent/run`, the stream's `report` event, follow-up answers and the session history. If the checker itself fails, the answer still arrives with `fact_check.ok = false` and a note.
+
+Limits: it matches by nearby words, so an unusual sentence can be attributed to the wrong planet (usually it then shows as `unverified` with an explanation). `verified` means "this number is in the retrieved data", not that the science behind a sentence is right.
 
 **Follow-ups:** send the `session_id` back with your next question. Gemini then sees the earlier questions, answers and tool results, may call tools again, and writes a new report. Call ids keep counting (`call_3`, `call_4`...), so earlier data can still be cited. The server keeps the last 20 sessions in memory, each for 2 hours after its last question (they are lost when the server restarts).
 
@@ -127,6 +146,7 @@ backend\.venv\Scripts\python.exe backend\tests\test_gemini_offline.py
 - Each live Gemini test makes **at most one** Gemini call, except `test_agent_live.py` (up to 8).
 - `test_gemini_offline.py` checks the retry rules, the daily budget and the image cache with a clearly labelled fake Gemini client, so it uses no Gemini calls at all.
 - `test_agent_offline.py` checks the agent loop, the 6-tool-call limit, unknown tools, the evidence and link rules, budget stops, follow-up sessions, timeouts and the live stream (event order and error events). It uses a fake Gemini client and test fixtures instead of the network, so it needs no internet and no Gemini calls.
+- `test_fact_checker.py` checks the Report Fact-Checker with labelled test fixtures: matching values, rounding tolerance, a planted wrong number, a number that belongs to a different planet, derived ratios and differences, ignored call ids, list numbers and years, and the fallback when the checker crashes. It also runs the agent with a fake Gemini client to check that `fact_check` reaches `/api/agent/run`, the live stream and follow-ups. No internet, no Gemini calls.
 - `test_agent_live.py` asks the real agent one question (real Gemini and real NASA data). It uses **up to 8 Gemini calls**, so it only runs with `$env:RUN_LIVE_GEMINI = "1"`.
 
 ## ⚠️ Never commit `backend/.env`
