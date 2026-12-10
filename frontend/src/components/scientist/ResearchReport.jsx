@@ -1,5 +1,6 @@
 import { CircleAlert, ExternalLink, KeyRound, ShieldCheck } from 'lucide-react'
 import { cn } from '../../lib/cn.js'
+import { shortUrl } from '../../lib/format.js'
 import { AIInterpretationChip, RetrievedChip, UnavailableChip } from '../ui/Chips.jsx'
 
 // The "Research report" panel of one question. Everything shown comes from the backend's
@@ -174,19 +175,6 @@ function TextList({ items }) {
       ))}
     </ul>
   )
-}
-
-// A long link shown short: domain + the start of the path, e.g.
-// "exoplanetarchive.ipac.caltech.edu/TAP/sync…". The link itself (and its hover title) keeps the full URL.
-const MAX_PATH_CHARS = 24
-function shortUrl(url) {
-  try {
-    const { hostname, pathname, search, hash } = new URL(url)
-    const rest = (pathname === '/' ? '' : pathname) + search + hash
-    return hostname + (rest.length > MAX_PATH_CHARS ? `${rest.slice(0, MAX_PATH_CHARS)}…` : rest)
-  } catch {
-    return url.length > 60 ? `${url.slice(0, 60)}…` : url // not a normal URL: just cut it
-  }
 }
 
 // Sources come from retrieved_data, which the BACKEND attaches from the real tool results.

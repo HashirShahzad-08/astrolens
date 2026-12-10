@@ -8,7 +8,9 @@ export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.
 
 /**
  * GET a backend route and return its JSON.
- * Throws an Error with a readable message if the request fails or times out.
+ * Throws an ApiError (see below) with a readable message and a short code if it fails:
+ *   'backend_offline' (no answer at all), 'backend_timeout', or the backend's own code
+ *   such as 'nasa_archive_unavailable' (HTTP 502) or 'invalid_input' (HTTP 400).
  *   apiGet('/api/health')  ->  { status: 'ok' }
  */
 export async function apiGet(path, { timeoutMs = 15000 } = {}) {
@@ -17,15 +19,22 @@ export async function apiGet(path, { timeoutMs = 15000 } = {}) {
   const timer = setTimeout(() => controller.abort(), timeoutMs)
 
   try {
-    const response = await fetch(`${API_BASE_URL}${path}`, { signal: controller.signal })
+    let response
+    try {
+      response = await fetch(`${API_BASE_URL}${path}`, { signal: controller.signal })
+    } catch (error) {
+      if (error.name === 'AbortError') throw error
+      throw new ApiError('backend_offline', 'The AstroLens backend is not connected.')
+    }
     const data = await response.json().catch(() => null)
     if (!response.ok) {
-      // The backend sends { message } or FastAPI's { detail } when something goes wrong.
-      throw new Error(data?.message || data?.detail || `Request failed (HTTP ${response.status})`)
+      // The backend sends { error, message } (or FastAPI's { detail }) when something goes wrong.
+      const message = data?.message || (typeof data?.detail === 'string' ? data.detail : null)
+      throw new ApiError(data?.error || 'http_error', message || `Request failed (HTTP ${response.status})`, response.status, data)
     }
     return data
   } catch (error) {
-    if (error.name === 'AbortError') throw new Error('The backend did not answer in time.')
+    if (error.name === 'AbortError') throw new ApiError('backend_timeout', 'The backend did not answer in time.')
     throw error
   } finally {
     clearTimeout(timer)
@@ -48,10 +57,11 @@ export async function checkHealth() {
 
 /** An error with a short code (e.g. 'backend_offline', 'session_not_found') the page can react to. */
 export class ApiError extends Error {
-  constructor(code, message, status = 0) {
+  constructor(code, message, status = 0, data = null) {
     super(message)
     this.code = code
     this.status = status
+    this.data = data // the backend's JSON body, if any
   }
 }
 
@@ -133,4 +143,30 @@ export async function getGeminiStatus() {
   } catch {
     return null
   }
+}
+
+// ---------------------------------------------------------------------
+// Space Explorer: NASA Exoplanet Archive (these routes never call Gemini)
+// ---------------------------------------------------------------------
+
+// The archive usually answers in 2-5 s; the backend itself waits up to 2 x 30 s.
+const ARCHIVE_TIMEOUT_MS = 75000
+
+/** GET /api/exoplanets/search with only the filters that are filled in. */
+export function searchExoplanets(filters) {
+  const params = new URLSearchParams()
+  for (const [name, value] of Object.entries(filters)) {
+    if (value !== '' && value != null) params.set(name, String(value))
+  }
+  return apiGet(`/api/exoplanets/search?${params}`, { timeoutMs: ARCHIVE_TIMEOUT_MS })
+}
+
+/** GET /api/exoplanets/compare for 2 or more exact planet names. */
+export function compareExoplanets(names) {
+  return apiGet(`/api/exoplanets/compare?names=${encodeURIComponent(names.join(','))}`, { timeoutMs: ARCHIVE_TIMEOUT_MS })
+}
+
+/** GET /api/exoplanets/{name}: every retrieved field of one planet (404 if the name is unknown). */
+export function getExoplanetDetails(name) {
+  return apiGet(`/api/exoplanets/${encodeURIComponent(name)}`, { timeoutMs: ARCHIVE_TIMEOUT_MS })
 }
