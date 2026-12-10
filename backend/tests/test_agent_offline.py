@@ -1,0 +1,425 @@
+"""
+OFFLINE checks for the AI Scientist agent (agent.py) and its routes. No network at all.
+
+- Gemini is replaced by FakeGeminiClient, a TEST FAKE that replays scripted answers
+  (function calls, text, reports, errors). It never talks to Google.
+- The REAL tool functions in tools/ run, but the network underneath them is replaced by
+  TEST FIXTURES (made-up planets named "TEST-FIXTURE-...", a made-up SIMBAD object and
+  NASA picture). They exist only in this script and are never used by the app.
+- Any real network call would fail the test (httpx.get/post are blocked below).
+
+Run from the project root:
+  backend\\.venv\\Scripts\\python.exe backend\\tests\\test_agent_offline.py
+"""
+
+import copy
+import os
+import re
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import httpx
+from dotenv import dotenv_values
+
+BACKEND = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(BACKEND))
+
+# Settings for this test run only (set BEFORE importing the app, so .env does not override them).
+# The real Gemini key is never loaded into this process.
+FAKE_SERVER_KEY = "fake-server-key-for-offline-tests"
+os.environ["GEMINI_API_KEY"] = FAKE_SERVER_KEY
+os.environ["GEMINI_MODEL"] = "gemini-test-agent-flash"
+os.environ["GEMINI_DAILY_BUDGET"] = "100"
+
+
+# ---------- network guard: the test fails loudly if anything tries to go online ----------
+def _no_network(*args, **kwargs):
+    raise RuntimeError("TEST: real network calls are not allowed in the offline test")
+
+
+httpx.get = httpx.post = _no_network
+
+from fastapi.testclient import TestClient  # noqa: E402
+from google.genai import errors, types  # noqa: E402
+
+import agent  # noqa: E402
+import gemini_client  # noqa: E402
+import main  # noqa: E402
+from schemas import AgentReport, Finding  # noqa: E402
+from tools import exoplanets, nasa_images, simbad  # noqa: E402
+
+REAL_KEYS = [v for k, v in dotenv_values(BACKEND / ".env").items() if k.endswith("_KEY") and v and len(v) >= 8]
+
+results = []
+
+
+def check(label: str, condition: bool, info: str = "") -> None:
+    results.append(bool(condition))
+    print(f"[{'PASS' if condition else 'FAIL'}] {label}  {info}")
+
+
+# ======================================================================
+# TEST FIXTURES - fake data that stands in for the network, in THIS script only.
+# The planet names start with "TEST-FIXTURE" so they can never be mistaken for real data.
+# ======================================================================
+def fixture_planet(name, radius, period, mass=None):
+    return {
+        "pl_name": name, "hostname": "TEST-FIXTURE-STAR", "pl_rade": radius, "pl_bmasse": mass,
+        "pl_orbper": period, "pl_eqt": None, "pl_insol": None, "st_teff": None, "st_rad": None,
+        "sy_dist": None, "disc_year": None, "discoverymethod": None, "ra": None, "dec": None,
+    }
+
+
+FIXTURE_PLANETS = [
+    fixture_planet("TEST-FIXTURE-1 b", 0.95, 4.0, mass=0.9),
+    fixture_planet("TEST-FIXTURE-2 c", 1.20, 9.5),
+    fixture_planet("TEST-FIXTURE-3 d", 0.80, 12.0),
+]
+FIXTURE_ARCHIVE_URL = "https://exoplanetarchive.ipac.caltech.edu/TAP/sync?query=TEST-FIXTURE"
+archive_queries = []  # every ADQL query the REAL tool functions built
+
+
+def fixture_run_query(adql):
+    """TEST FIXTURE for tools.exoplanets.run_query (the only network part of the exoplanet tools)."""
+    archive_queries.append(adql)
+    names = re.findall(r"'([^']*)'", adql)
+    if "pl_name IN" in adql or "pl_name =" in adql:
+        rows = [p for p in FIXTURE_PLANETS if p["pl_name"] in names]
+    else:
+        rows = FIXTURE_PLANETS
+    return copy.deepcopy(rows), FIXTURE_ARCHIVE_URL
+
+
+def fixture_simbad_query(url, adql, timeout):
+    """TEST FIXTURE for tools.simbad._query (one made-up object)."""
+    if "FROM basic" in adql:
+        return [{"oid": 1, "main_id": "TEST FIXTURE OBJECT", "otype": "G", "ra": 10.0, "dec": 41.0}]
+    if "FROM mesDistance" in adql:
+        return [{"dist": 1.0, "plus_err": None, "minus_err": None, "unit": "Mpc", "method": "test", "bibcode": "TEST"}]
+    return [{"filter": "V", "flux": 3.4, "flux_err": None, "bibcode": "TEST"}]
+
+
+def fixture_nasa_get(url, params=None, timeout=None):
+    """TEST FIXTURE for the NASA Image Library search (one made-up picture)."""
+    item = {
+        "data": [{"nasa_id": "TEST-FIXTURE-IMAGE", "title": "TEST FIXTURE Orion Nebula picture",
+                  "keywords": ["Orion Nebula"], "description": "Made up for the offline test.",
+                  "date_created": "2000-01-01T00:00:00Z"}],
+        "links": [{"rel": "preview", "href": "https://images-assets.nasa.gov/image/TEST-FIXTURE/thumb.jpg"}],
+    }
+    return SimpleNamespace(status_code=200, url="https://images-api.nasa.gov/search?q=TEST-FIXTURE",
+                           json=lambda: {"collection": {"items": [item]}})
+
+
+exoplanets.run_query = fixture_run_query
+simbad._query = fixture_simbad_query
+nasa_images.httpx = SimpleNamespace(get=fixture_nasa_get, TimeoutException=httpx.TimeoutException,
+                                    HTTPError=httpx.HTTPError)
+
+
+# ======================================================================
+# TEST FAKE - stands in for google.genai.Client in THIS script only.
+# Its answers are scripted below; they are never shown as real data.
+# ======================================================================
+class FakeGeminiClient:
+    def __init__(self, outcomes):
+        self.outcomes = list(outcomes)
+        self.requests = []  # (contents, config) of every generate_content call
+        self.models = self
+
+    def generate_content(self, model, contents, config=None):
+        self.requests.append((copy.deepcopy(contents), config))
+        if not self.outcomes:
+            raise AssertionError("TEST: the fake Gemini client ran out of scripted answers")
+        outcome = self.outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+
+def use_fake(outcomes, budget=100) -> FakeGeminiClient:
+    fake = FakeGeminiClient(outcomes)
+    gemini_client.get_client = lambda user_key=None: fake
+    gemini_client.time.sleep = lambda seconds: None
+    os.environ["GEMINI_DAILY_BUDGET"] = str(budget)
+    gemini_client.budget.__init__()  # count from zero again
+    archive_queries.clear()
+    return fake
+
+
+def fake_tool_calls(*calls):
+    """TEST FAKE answer: Gemini asks for one or more tool calls (name, arguments)."""
+    parts = [types.Part(function_call=types.FunctionCall(name=name, args=args)) for name, args in calls]
+    return types.GenerateContentResponse(candidates=[types.Candidate(content=types.Content(role="model", parts=parts))])
+
+
+def fake_text(text="TEST FAKE: research done."):
+    """TEST FAKE answer: Gemini is done and replies with text (no tool call)."""
+    return types.GenerateContentResponse(
+        candidates=[types.Candidate(content=types.Content(role="model", parts=[types.Part(text=text)]))]
+    )
+
+
+def fake_report(findings=None, summary="TEST FAKE summary.", **fields):
+    """TEST FAKE structured report (what Gemini would return for AgentReport)."""
+    report = AgentReport(
+        title="TEST FAKE report", summary=summary,
+        findings=findings if findings is not None else [Finding(statement="TEST FAKE finding", kind="interpretation", evidence=[])],
+        comparison_notes=fields.get("comparison_notes", []), missing_data=[], limitations=["TEST FAKE"],
+        suggested_follow_ups=["TEST FAKE follow-up?"],
+    )
+    return types.GenerateContentResponse(
+        candidates=[types.Candidate(content=types.Content(role="model", parts=[types.Part(text=report.model_dump_json())]))],
+        parsed=report,
+    )
+
+
+def api_error(code, status, message):
+    error_class = errors.ServerError if code >= 500 else errors.ClientError
+    return error_class(code, {"error": {"code": code, "status": status, "message": message}})
+
+
+def daily_limit():
+    return api_error(429, "RESOURCE_EXHAUSTED", "Quota exceeded. quotaId: GenerateRequestsPerDayPerProjectPerModel-FreeTier")
+
+
+def function_responses(request) -> list:
+    """The function responses (tool results) the agent sent to Gemini in one request."""
+    contents, _ = request
+    return [part.function_response for content in contents if isinstance(content, types.Content)
+            for part in (content.parts or []) if part.function_response]
+
+
+def prompt_text(request) -> str:
+    contents, _ = request
+    texts = []
+    for content in contents:
+        if isinstance(content, str):
+            texts.append(content)
+        elif isinstance(content, types.Content):
+            texts += [part.text for part in content.parts or [] if part.text]
+    return "\n".join(texts)
+
+
+client = TestClient(main.app)
+
+
+# ---------- 1. the loop runs the REAL tool functions and returns real results ----------
+print("REAL TOOL FUNCTIONS IN THE LOOP")
+fake = use_fake([
+    fake_tool_calls(("search_exoplanets", {"min_radius": 0.8, "max_radius": 1.25, "max_period": 15, "limit": 5})),
+    fake_tool_calls(("compare_exoplanets", {"names": ["TEST-FIXTURE-1 b", "TEST-FIXTURE-2 c", "TEST-FIXTURE-3 d"]})),
+    fake_text(),
+    fake_report([
+        Finding(statement="TEST-FIXTURE-1 b has a radius of 0.95 $R_\\oplus$.", kind="retrieved", evidence=["call_1"]),
+        Finding(statement="It is the closest to Earth's size of the three.", kind="interpretation", evidence=["call_2"]),
+    ]),
+])
+response = client.post("/api/agent/run", json={"question": "Find Earth-sized planets with short periods."})
+body = response.json()
+check("route answers 200 with the expected fields", response.status_code == 200 and all(
+    k in body for k in ("session_id", "steps", "report", "retrieved_data", "notes", "gemini_calls_used")))
+check("Gemini chose 2 tools -> 2 steps with ids call_1, call_2",
+      [(s["id"], s["tool"]) for s in body["steps"]] == [("call_1", "search_exoplanets"), ("call_2", "compare_exoplanets")])
+check("the REAL search_exoplanets built the archive query from Gemini's arguments",
+      "TOP 5" in archive_queries[0] and "pl_rade <= 1.25" in archive_queries[0] and "pl_orbper <= 15.0" in archive_queries[0],
+      archive_queries[0][:90] + "...")
+compared = body["retrieved_data"]["call_2"]["result"]
+check("the REAL compare_exoplanets did the ranking in Python",
+      compared["ranking_by_earth_radius_closeness"][0] == "TEST-FIXTURE-1 b", str(compared["ranking_by_earth_radius_closeness"]))
+sent = function_responses(fake.requests[1])
+check("the real result was sent back to Gemini (with its call id)",
+      sent and sent[0].response["call_id"] == "call_1" and len(sent[0].response["output"]["planets"]) == 3)
+check("retrieved_data keeps the source (name, url, retrieved_at)",
+      body["retrieved_data"]["call_1"]["source"]["name"] == "NASA Exoplanet Archive"
+      and body["retrieved_data"]["call_1"]["source"]["url"] == FIXTURE_ARCHIVE_URL
+      and body["retrieved_data"]["call_1"]["source"]["retrieved_at"])
+step = body["steps"][0]
+check("each step records tool, arguments, summary, duration, error flag",
+      step["arguments"]["max_radius"] == 1.25 and "3 planets returned" in step["result_summary"]
+      and isinstance(step["duration_ms"], int) and step["error"] is False, step["result_summary"])
+check("report is structured, with the LaTeX cleaned up",
+      body["report"]["findings"][0]["statement"] == "TEST-FIXTURE-1 b has a radius of 0.95 Earth radii.",
+      body["report"]["findings"][0]["statement"])
+check("every Gemini request is counted (3 research + 1 report = 4)", body["gemini_calls_used"] == 4 and len(fake.requests) == 4)
+check("the report call uses structured output (AgentReport) and no tools",
+      fake.requests[3][1].response_schema is AgentReport and not fake.requests[3][1].tools)
+check("the research calls declare all five tools",
+      sorted(d.name for d in fake.requests[0][1].tools[0].function_declarations) == sorted(agent.TOOLS))
+first_session = body["session_id"]
+
+# ---------- 2. parallel function calls ----------
+print("\nPARALLEL CALLS")
+fake = use_fake([
+    fake_tool_calls(("get_exoplanet_details", {"name": "TEST-FIXTURE-1 b"}),
+                    ("get_exoplanet_details", {"name": "TEST-FIXTURE-2 c"})),
+    fake_text(),
+    fake_report(),
+])
+result = agent.run_agent("Details for two planets")
+check("two calls in one Gemini turn -> both run", [s["id"] for s in result["steps"]] == ["call_1", "call_2"]
+      and all(not s["error"] for s in result["steps"]))
+check("both came from the same Gemini request", result["steps"][0]["requested_in_gemini_call"] == result["steps"][1]["requested_in_gemini_call"])
+check("both results go back to Gemini in one reply", len(function_responses(fake.requests[1])) == 2)
+
+# ---------- 3. maximum 6 tool calls ----------
+print("\nMAX 6 TOOL CALLS")
+detail_call = ("get_exoplanet_details", {"name": "TEST-FIXTURE-1 b"})
+fake = use_fake([fake_tool_calls(detail_call)] * 4 + [fake_tool_calls(detail_call, detail_call, detail_call), fake_report()])
+result = agent.run_agent("Keep calling tools")
+ran = [s for s in result["steps"] if not s["error"]]
+skipped = [s for s in result["steps"] if s["error"]]
+check("only 6 tool calls run", len(ran) == 6 and result["tool_calls_used"] == 6, f"ran={len(ran)}")
+check("the 7th call (asked in parallel) is answered as 'not run', not executed",
+      len(skipped) == 1 and "limit of 6 tool calls" in skipped[0]["result_summary"])
+check("then the final report is forced (no more research calls)", result["report"] is not None
+      and len(fake.requests) == 6 and fake.requests[-1][1].response_schema is AgentReport)
+check("a note explains the limit", any("limit of 6 tool calls" in n for n in result["notes"]))
+
+fake = use_fake([fake_tool_calls(detail_call)] * 2 + [fake_report()])
+result = agent.run_agent("Keep calling tools, one at a time", max_gemini_calls=3)
+check("per-run Gemini limit: research stops early to keep 1 call for the report",
+      result["gemini_calls_used"] == 3 and result["report"] is not None and len(fake.requests) == 3,
+      f"calls={result['gemini_calls_used']}")
+
+# ---------- 4. unknown tool and bad arguments ----------
+print("\nUNKNOWN TOOL AND BAD ARGUMENTS")
+fake = use_fake([
+    fake_tool_calls(("launch_rocket", {"target": "Mars"}),
+                    ("search_exoplanets", {"max_radius": "small"}),
+                    ("search_exoplanets", {"radius": 1}),
+                    ("search_exoplanets", {"min_radius": 2, "max_radius": 1})),
+    fake_text(),
+    fake_report(),
+])
+result = agent.run_agent("Do something odd")
+errors_seen = [s for s in result["steps"] if s["error"]]
+check("unknown tool -> error result, no crash", result["report"] is not None and errors_seen[0]["tool"] == "launch_rocket"
+      and "Unknown tool" in errors_seen[0]["result_summary"])
+check("wrong argument type -> error result", "must be a number" in errors_seen[1]["result_summary"], errors_seen[1]["result_summary"])
+check("unknown argument -> error result", "Unknown parameter" in errors_seen[2]["result_summary"])
+check("tool refuses the input (min > max) -> error result", "Invalid input" in errors_seen[3]["result_summary"],
+      errors_seen[3]["result_summary"])
+replies = function_responses(fake.requests[1])
+check("Gemini receives an 'error' for each, never fake data",
+      len(replies) == 4 and all("error" in r.response and "output" not in r.response for r in replies))
+check("failed calls are not in retrieved_data", result["retrieved_data"] == {})
+
+# ---------- 5. evidence rules ----------
+print("\nEVIDENCE AND LINK RULES")
+simbad._cache.clear()
+fake = use_fake([
+    fake_tool_calls(("get_astronomical_object_information", {"name": "TEST FIXTURE OBJECT"}),
+                    ("search_nasa_images", {"query": "Orion Nebula", "limit": 2})),
+    fake_text(),
+    fake_report(
+        [
+            Finding(statement="Retrieved with good evidence.", kind="retrieved", evidence=["call_1"]),
+            Finding(statement="Retrieved but no evidence at all.", kind="retrieved", evidence=[]),
+            Finding(statement="Retrieved with a made-up call id.", kind="retrieved", evidence=["call_99"]),
+            Finding(statement="See https://made-up.example.com/fake-page for details.", kind="interpretation", evidence=[]),
+        ],
+        summary="Data from https://simbad.cfa.harvard.edu/simbad/sim-id?Ident=TEST+FIXTURE+OBJECT and "
+                "https://images.nasa.gov/details/TEST-FIXTURE-IMAGE.",
+    ),
+])
+os.environ["SIMBAD_TAP_URLS"] = "https://simbad.cfa.harvard.edu/simbad/sim-tap/sync"
+result = agent.run_agent("Tell me about an object")
+findings = result["report"]["findings"]
+check("'retrieved' with a valid call id stays 'retrieved'", findings[0]["kind"] == "retrieved" and findings[0]["evidence"] == ["call_1"])
+check("'retrieved' with NO evidence -> downgraded to 'interpretation'", findings[1]["kind"] == "interpretation")
+check("'retrieved' with an invented call id -> id dropped and downgraded",
+      findings[2]["kind"] == "interpretation" and findings[2]["evidence"] == [])
+check("notes explain the downgrades", sum("shown as an interpretation" in n for n in result["notes"]) == 2)
+check("invented URL is removed", "made-up.example.com" not in findings[3]["statement"]
+      and "[link removed]" in findings[3]["statement"], findings[3]["statement"])
+check("a note says which link was removed", any("made-up.example.com" in n and "Removed a link" in n for n in result["notes"]))
+check("URLs that came from tool results are kept",
+      "simbad.cfa.harvard.edu/simbad/sim-id" in result["report"]["summary"]
+      and "images.nasa.gov/details/TEST-FIXTURE-IMAGE" in result["report"]["summary"], result["report"]["summary"][:80])
+check("SIMBAD and NASA image results carry their sources",
+      result["retrieved_data"]["call_1"]["source"]["name"] == "SIMBAD (CDS)"
+      and result["retrieved_data"]["call_2"]["source"]["name"] == "NASA Image and Video Library")
+
+# ---------- 6. budget and daily limit stop cleanly ----------
+print("\nBUDGET AND DAILY LIMIT")
+fake = use_fake([fake_tool_calls(detail_call), fake_tool_calls(detail_call), fake_text(), fake_report()], budget=2)
+response = client.post("/api/agent/run", json={"question": "Use up the budget"})
+body = response.json()
+check("server budget used up mid-run -> 429 'gemini_budget_used_up'",
+      response.status_code == 429 and body["error"] == "gemini_budget_used_up", body.get("message", ""))
+check("... with the steps made so far (2) and no report", len(body["steps"]) == 2 and body["report"] is None)
+check("... and the real data gathered so far", sorted(body["retrieved_data"]) == ["call_1", "call_2"])
+check("... and a clear note", any("Stopped after 2 tool call(s)" in n for n in body["notes"]), body["notes"][-1])
+check("no Gemini request was made beyond the budget", len(fake.requests) == 2 and body["gemini_calls_used"] == 2)
+
+fake = use_fake([fake_tool_calls(detail_call), daily_limit()])
+response = client.post("/api/agent/run", json={"question": "Hit the daily limit"})
+body = response.json()
+check("Google daily limit mid-run -> 429 'gemini_daily_limit' with 1 step",
+      response.status_code == 429 and body["error"] == "gemini_daily_limit" and len(body["steps"]) == 1)
+check("daily limit -> no retry", len(fake.requests) == 2)
+check("the stopped run is kept in its session", client.get(f"/api/agent/session/{body['session_id']}").json()["turns"][0]["stopped"] is not None)
+
+fake = use_fake([])
+fake.outcomes = [daily_limit()]
+response = client.post("/api/agent/run", json={"question": "Daily limit on the first call"})
+check("daily limit on the very first call -> 429 with no steps",
+      response.status_code == 429 and response.json()["steps"] == [] and response.json()["report"] is None)
+
+# ---------- 7. follow-up sessions keep context ----------
+print("\nFOLLOW-UP SESSIONS")
+fake = use_fake([
+    fake_tool_calls(("get_exoplanet_details", {"name": "TEST-FIXTURE-3 d"})),
+    fake_text(),
+    fake_report([
+        Finding(statement="From the first question.", kind="retrieved", evidence=["call_2"]),
+        Finding(statement="From the follow-up.", kind="retrieved", evidence=["call_3"]),
+    ]),
+])
+response = client.post("/api/agent/run", json={"question": "And what about TEST-FIXTURE-3 d?", "session_id": first_session})
+body = response.json()
+first_prompt = prompt_text(fake.requests[0])
+check("follow-up keeps the same session", response.status_code == 200 and body["session_id"] == first_session)
+check("Gemini sees the previous question and answer",
+      "Find Earth-sized planets with short periods." in first_prompt and "TEST FAKE summary." in first_prompt)
+check("Gemini sees the previous tool results (call_1, call_2)", '"call_1"' in first_prompt and '"call_2"' in first_prompt)
+check("new tool calls continue the numbering (call_3)", [s["id"] for s in body["steps"]] == ["call_3"])
+check("evidence from the earlier question is still valid",
+      [f["kind"] for f in body["report"]["findings"]] == ["retrieved", "retrieved"])
+check("retrieved_data includes earlier and new results", sorted(body["retrieved_data"]) == ["call_1", "call_2", "call_3"])
+session = client.get(f"/api/agent/session/{first_session}").json()
+check("GET /api/agent/session/{id} shows both questions", len(session["turns"]) == 2
+      and session["turns"][1]["question"] == "And what about TEST-FIXTURE-3 d?")
+
+real_clock = agent.sessions.clock
+agent.sessions.clock = lambda: real_clock() + 2 * 60 * 60 + 1  # 2 hours and 1 second later
+check("a session expires after 2 hours", client.get(f"/api/agent/session/{first_session}").status_code == 404)
+agent.sessions.clock = real_clock
+
+agent.sessions._sessions.clear()
+ids = []
+for number in range(21):
+    use_fake([fake_text(), fake_report()])
+    ids.append(agent.run_agent(f"Question {number}")["session_id"])
+check("only the last 20 sessions are kept", agent.sessions.get(ids[0]) is None and agent.sessions.get(ids[1]) is not None
+      and agent.sessions.count() == 20)
+
+# ---------- 8. input errors and keys ----------
+print("\nINPUT ERRORS AND KEYS")
+use_fake([])
+response = client.post("/api/agent/run", json={"question": "Follow-up", "session_id": "no-such-session"})
+check("unknown session id -> 404 'session_not_found'", response.status_code == 404 and response.json()["error"] == "session_not_found")
+response = client.post("/api/agent/run", json={"question": "   "})
+check("empty question -> 400 'invalid_question'", response.status_code == 400 and response.json()["error"] == "invalid_question")
+user_key = "user-test-key-1234567890"
+fake = use_fake([fake_text(), fake_report()], budget=0)
+response = client.post("/api/agent/run", json={"question": "With my own key"}, headers={"X-Gemini-Key": user_key})
+check("own key (X-Gemini-Key) works even when the server budget is 0", response.status_code == 200 and len(fake.requests) == 2)
+check("the key is never in the response", user_key not in response.text and FAKE_SERVER_KEY not in response.text
+      and not any(k in response.text for k in REAL_KEYS))
+check("/api/status counts agent sessions", "agent_sessions" in client.get("/api/status").json())
+
+print(f"\n{sum(results)}/{len(results)} checks passed")
+sys.exit(0 if all(results) else 1)

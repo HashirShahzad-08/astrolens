@@ -116,3 +116,111 @@ def apply_rules(analysis: ImageAnalysis, user_object_name: str | None) -> tuple[
     analysis, cap_notes = clamp_confidence(analysis, user_named_object=bool(user_object_name))
     analysis, input_notes = require_user_input_if_no_candidate(analysis, user_object_name)
     return analysis, cap_notes + input_notes
+
+
+# ======================================================================
+# AI Scientist report (agent.py)
+# ======================================================================
+
+class Finding(BaseModel):
+    """One statement in the report.
+
+    kind = "retrieved"      -> a fact taken from tool results; evidence MUST list the tool
+                               call ids (e.g. "call_2") whose results contain it
+    kind = "interpretation" -> Gemini's own reasoning; evidence may list the calls it builds on
+    """
+
+    statement: str
+    kind: Literal["retrieved", "interpretation"]
+    evidence: list[str]
+
+
+class AgentReport(BaseModel):
+    """The final research report Gemini must return (structured output).
+
+    Gemini writes only this text. The actual data tables ("retrieved_data") are
+    attached by the backend from the real tool results, never written by Gemini.
+    """
+
+    title: str
+    summary: str
+    findings: list[Finding]
+    comparison_notes: list[str]
+    missing_data: list[str]
+    limitations: list[str]
+    suggested_follow_ups: list[str]
+
+
+# Web links in text. Trailing punctuation (".", ",", ")" ...) is not part of the link.
+URL_PATTERN = re.compile(r"https?://[^\s<>\"'\]]+")
+URL_TRAILING = ".,;:!?)"
+
+
+def _normalise_url(url: str) -> str:
+    return url.rstrip("/").lower()
+
+
+def _remove_unknown_urls(text: str, allowed: set[str], notes: list[str]) -> str:
+    """Remove every link that is not in `allowed` (links found in the real tool results)."""
+
+    def replace(match: re.Match) -> str:
+        url = match.group(0)
+        trailing = ""
+        while url and url[-1] in URL_TRAILING:  # "...edu/)." -> keep ")." outside the link
+            trailing = url[-1] + trailing
+            url = url[:-1]
+        if _normalise_url(url) in allowed:
+            return url + trailing
+        host = url.split("/")[2] if url.count("/") >= 2 else url
+        notes.append(f"Removed a link to {host} from the report: it did not come from any tool result.")
+        return "[link removed]" + trailing
+
+    return URL_PATTERN.sub(replace, text)
+
+
+def apply_report_rules(
+    report: AgentReport, valid_evidence_ids: set[str], allowed_urls: set[str]
+) -> tuple[AgentReport, list[str]]:
+    """Check Gemini's report IN CODE. Works on a copy; returns (fixed report, notes about changes).
+
+    1. Plain text everywhere (LaTeX turned into words, e.g. R_\\oplus -> Earth radii).
+    2. Links: any URL that does not appear in a tool result is removed (and noted).
+    3. Evidence: ids that do not belong to a successful tool call of this session are dropped.
+       A "retrieved" finding left with no valid evidence becomes an "interpretation" (and is noted).
+    """
+    report = report.model_copy(deep=True)
+    notes: list[str] = []
+    allowed = {_normalise_url(url) for url in allowed_urls}
+
+    def clean(text: str) -> str:
+        return _remove_unknown_urls(plain_text(text), allowed, notes)
+
+    report.title = clean(report.title)
+    report.summary = clean(report.summary)
+    for field in ("comparison_notes", "missing_data", "limitations", "suggested_follow_ups"):
+        setattr(report, field, [clean(item) for item in getattr(report, field) if item.strip()])
+
+    findings = []
+    for number, finding in enumerate(report.findings, start=1):
+        finding.statement = clean(finding.statement)
+        if not finding.statement:
+            continue
+        ids = list(dict.fromkeys(e.strip() for e in finding.evidence if e.strip()))  # no repeats
+        valid = [e for e in ids if e in valid_evidence_ids]
+        unknown = [e for e in ids if e not in valid_evidence_ids]
+        if unknown:
+            notes.append(
+                f"Finding {number}: evidence {', '.join(unknown)} removed "
+                "(not a successful tool call in this session)."
+            )
+        finding.evidence = valid
+        if finding.kind == "retrieved" and not valid:
+            finding.kind = "interpretation"
+            notes.append(
+                f"Finding {number} was marked 'retrieved' but has no valid tool call as evidence, "
+                "so it is shown as an interpretation instead."
+            )
+        findings.append(finding)
+    report.findings = findings
+
+    return report, list(dict.fromkeys(notes))  # no repeated notes

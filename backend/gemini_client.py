@@ -13,6 +13,8 @@ Rules for spending calls (the free tier only allows ~20 calls per model per day)
   - Server key only: a daily budget (GEMINI_DAILY_BUDGET, default 15) is counted
     here. When it is used up, we refuse BEFORE calling Gemini. Calls made with a
     user's own key are not counted.
+  - Optional per-job limit: pass a CallCounter (e.g. one per agent run) to count
+    EVERY request of that job, retries included, and refuse once it is used up.
 
 Keys are NEVER printed, logged, stored or returned. Error messages are built
 from status codes only, and any key text is scrubbed from them just in case.
@@ -54,6 +56,34 @@ class GeminiDailyLimitError(GeminiError):
 
 class GeminiBudgetError(GeminiError):
     """This server's own daily budget (GEMINI_DAILY_BUDGET) is used up."""
+
+
+class GeminiCallLimitError(GeminiError):
+    """One job (e.g. one agent run) has used all the Gemini calls it was allowed."""
+
+
+class CallCounter:
+    """Counts the Gemini requests of ONE job (for example one agent run), retries included.
+
+    check() refuses (raises GeminiCallLimitError) once `maximum` requests were made;
+    add() counts one request. generate() calls both, just before each real request.
+    """
+
+    def __init__(self, maximum: int | None = None):
+        self.maximum = maximum
+        self.used = 0
+
+    def calls_left(self) -> int | None:
+        return None if self.maximum is None else max(0, self.maximum - self.used)
+
+    def check(self) -> None:
+        if self.maximum is not None and self.used >= self.maximum:
+            raise GeminiCallLimitError(
+                f"This request used all of its {self.maximum} allowed Gemini calls."
+            )
+
+    def add(self) -> None:
+        self.used += 1
 
 
 # ---------- daily budget for the server's own key ----------
@@ -194,8 +224,12 @@ def _pick_fallback_model(client: genai.Client, exclude: str) -> str | None:
 
 # ---------- the main helper ----------
 
-def generate(contents, config, user_key: str | None = None):
-    """Call Gemini following the rules at the top of this file. Returns (response, model_name)."""
+def generate(contents, config, user_key: str | None = None, counter: CallCounter | None = None):
+    """Call Gemini following the rules at the top of this file. Returns (response, model_name).
+
+    counter = optional CallCounter: every real request (retries too) is counted on it,
+    and no request is made once its maximum is reached.
+    """
     uses_server_key = not user_key
     client = get_client(user_key)
     model = os.environ.get("GEMINI_MODEL", "").strip() or _pick_fallback_model(client, exclude="")
@@ -206,8 +240,12 @@ def generate(contents, config, user_key: str | None = None):
     fallback_used = False
 
     while True:
+        if counter:
+            counter.check()  # raises (without calling Gemini) if this job's calls are used up
         if uses_server_key:
             budget.use_one()  # raises (without calling Gemini) if the budget is used up
+        if counter:
+            counter.add()
         try:
             response = client.models.generate_content(model=model, contents=contents, config=config)
             return response, model

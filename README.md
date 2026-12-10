@@ -2,7 +2,7 @@
 
 AstroLens is an AI research assistant for astronomy, built for the "Best Use of Google Gemini API" hackathon category. Gemini understands your question or image and **chooses** research tools through real function calling. The backend runs those tools against real NASA and astronomy databases, and Python does all the number crunching. Gemini then writes a report that keeps **retrieved facts** apart from **AI interpretation** and lists its sources.
 
-> Status: work in progress. The backend API (exoplanets, SIMBAD, NASA images, image analysis) is working; the frontend is coming next.
+> Status: work in progress. The backend API (exoplanets, SIMBAD, NASA images, image analysis and the AI Scientist agent) is working; the frontend is being connected to it.
 
 ## Setup (Windows)
 
@@ -55,12 +55,27 @@ cd backend
 | `GET /api/objects/{name}` | SIMBAD facts for a named object: type, RA/Dec, magnitudes and all published distances | http://127.0.0.1:8000/api/objects/M%2031 |
 | `GET /api/images/search` | NASA images for `q` (only relevant ones), `limit` 1–20 | http://127.0.0.1:8000/api/images/search?q=Orion%20Nebula&limit=6 |
 | `POST /api/image/analyze` | Upload a JPG/PNG (max 8 MB, form field `file`, optional `object_name`). Gemini describes it, then SIMBAD facts and NASA images are added. AI interpretation and retrieved facts are kept in separate sections. | Use the "Try it out" button on http://127.0.0.1:8000/docs |
+| `POST /api/agent/run` | The AI Scientist. JSON body `{"question": "...", "session_id": "..."}` (`session_id` only for a follow-up). Returns `session_id`, `steps`, `report`, `retrieved_data`, `notes`, `gemini_calls_used`. See below. | Use "Try it out" on http://127.0.0.1:8000/docs |
+| `GET /api/agent/session/{id}` | Everything in one session: each question, its steps and report, and all retrieved data. Sessions last 2 hours after their last question. | — |
 
 Missing values come back as `null`, never as a guess. Every response includes a `source` object that says where the data came from and when it was fetched.
 
-**Bring your own Gemini key (optional):** `POST /api/image/analyze` accepts your own Gemini API key in the `X-Gemini-Key` request header. If you leave it out, the server's `GEMINI_API_KEY` from `backend/.env` is used. Keys are never stored, logged or sent back in responses. Calls made with your own key do not count towards `GEMINI_DAILY_BUDGET`.
+**Bring your own Gemini key (optional):** `POST /api/image/analyze` and `POST /api/agent/run` accept your own Gemini API key in the `X-Gemini-Key` request header. If you leave it out, the server's `GEMINI_API_KEY` from `backend/.env` is used. Keys are never stored, logged or sent back in responses. Calls made with your own key do not count towards `GEMINI_DAILY_BUDGET`.
 
 **Saving Gemini calls:** the same image (with the same object name) is analysed only once; repeats return the saved result marked `"cached": true` with the original analysis time.
+
+## How the AI Scientist agent works (`backend/agent.py`)
+
+1. **Research.** Gemini gets your question and five research tools: `search_exoplanets`, `get_exoplanet_details`, `compare_exoplanets`, `search_nasa_images` and `get_astronomical_object_information` (SIMBAD). Gemini **chooses** which tools to call and with which arguments (real function calling; nothing is hardcoded). The backend runs each call with the real Python function and sends the real result back. This repeats until Gemini has enough data. Gemini never writes database queries; the tools are fixed functions with checked parameters.
+2. **Report.** One more Gemini call writes the report as structured JSON (`AgentReport` in `schemas.py`): title, summary, findings, comparison notes, missing data, limitations and follow-up questions. Each finding is either `retrieved` (with the tool call ids that back it, e.g. `call_2`) or `interpretation`.
+3. **Checks in code.** A `retrieved` finding without a valid tool call id becomes `interpretation`. A link that did not come from a tool result is removed. LaTeX is turned into plain words. Every change is listed in `notes`.
+4. **Data.** The backend attaches `retrieved_data` itself: the actual tool results, grouped by call id, each with its source (name, URL, retrieved time). Gemini never writes these tables.
+
+Each step in `steps` shows the call id, tool, arguments, a one-line result summary, how long it took and whether it failed. Unknown tools or bad arguments become an error result for Gemini (never a crash, never made-up data).
+
+**Follow-ups:** send the `session_id` back with your next question. Gemini then sees the earlier questions, answers and tool results, may call tools again, and writes a new report. Call ids keep counting (`call_3`, `call_4`...), so earlier data can still be cited. The server keeps the last 20 sessions in memory, each for 2 hours after its last question (they are lost when the server restarts).
+
+**Call budget per question:** at most **6 tool calls** and at most **8 Gemini calls** (retries included; one call is always kept for the report). A typical question uses 3–5 Gemini calls. With the server's key, each one also counts towards `GEMINI_DAILY_BUDGET`. If the budget or Google's daily limit runs out part-way, the API answers **429** with the steps and data gathered so far and a clear message. Other errors: **400** (empty or too-long question), **404** (unknown or expired session), **409** (the session is still answering), **401** (key problem), **502** (Gemini unavailable).
 
 ## Data sources
 
@@ -80,8 +95,10 @@ backend\.venv\Scripts\python.exe backend\tests\test_gemini_offline.py
 ```
 
 - The Gemini free tier allows only **about 20 requests per day per model**, so tests that call Gemini are **skipped** unless you switch them on with `$env:RUN_LIVE_GEMINI = "1"`.
-- Each live Gemini test makes **at most one** Gemini call.
+- Each live Gemini test makes **at most one** Gemini call, except `test_agent_live.py` (up to 8).
 - `test_gemini_offline.py` checks the retry rules, the daily budget and the image cache with a clearly labelled fake Gemini client, so it uses no Gemini calls at all.
+- `test_agent_offline.py` checks the agent loop, the 6-tool-call limit, unknown tools, the evidence and link rules, budget stops and follow-up sessions. It uses a fake Gemini client and test fixtures instead of the network, so it needs no internet and no Gemini calls.
+- `test_agent_live.py` asks the real agent one question (real Gemini and real NASA data). It uses **up to 8 Gemini calls**, so it only runs with `$env:RUN_LIVE_GEMINI = "1"`.
 
 ## ⚠️ Never commit `backend/.env`
 

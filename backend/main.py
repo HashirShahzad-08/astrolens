@@ -19,10 +19,21 @@ from fastapi import FastAPI, File, Form, Header, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from google.genai import types
+from pydantic import BaseModel
 
+from agent import (
+    AgentInputError,
+    AgentStopped,
+    SessionBusyError,
+    SessionNotFoundError,
+    run_agent,
+    session_summary,
+    sessions,
+)
 from gemini_client import (
     GeminiBadRequestError,
     GeminiBudgetError,
+    GeminiCallLimitError,
     GeminiDailyLimitError,
     GeminiError,
     GeminiKeyError,
@@ -113,6 +124,11 @@ def gemini_budget_used_up(request: Request, error: GeminiBudgetError):
     return JSONResponse(status_code=429, content={"error": "gemini_budget_used_up", "message": str(error)})
 
 
+@app.exception_handler(GeminiCallLimitError)
+def gemini_call_limit(request: Request, error: GeminiCallLimitError):
+    return JSONResponse(status_code=429, content={"error": "agent_call_limit", "message": str(error)})
+
+
 @app.exception_handler(GeminiError)
 def gemini_error(request: Request, error: GeminiError):
     return JSONResponse(status_code=502, content={"error": "gemini_unavailable", "message": str(error)})
@@ -133,6 +149,7 @@ def status():
         "gemini_model": os.environ.get("GEMINI_MODEL", "").strip() or None,
         "server_key_configured": server_key_configured(),
         "image_analysis_cache_entries": len(_analysis_cache),
+        "agent_sessions": sessions.count(),
     }
 
 
@@ -487,3 +504,72 @@ def image_analyze(
             "used_own_gemini_key": user_key is not None,
         },
     }
+
+
+# ======================================================================
+# AI Scientist: POST /api/agent/run and GET /api/agent/session/{id}
+# ======================================================================
+
+# Which HTTP status and error code each Gemini problem gets (most specific class first).
+GEMINI_ERROR_RESPONSES = [
+    (GeminiKeyError, 401, "gemini_key_problem"),
+    (GeminiBadRequestError, 400, "gemini_rejected_request"),
+    (GeminiDailyLimitError, 429, "gemini_daily_limit"),
+    (GeminiBudgetError, 429, "gemini_budget_used_up"),
+    (GeminiCallLimitError, 429, "agent_call_limit"),
+    (GeminiError, 502, "gemini_unavailable"),
+]
+
+
+@app.exception_handler(AgentInputError)
+def agent_input_error(request: Request, error: AgentInputError):
+    return JSONResponse(status_code=400, content={"error": "invalid_question", "message": str(error)})
+
+
+@app.exception_handler(SessionNotFoundError)
+def agent_session_not_found(request: Request, error: SessionNotFoundError):
+    return JSONResponse(status_code=404, content={"error": "session_not_found", "message": str(error)})
+
+
+@app.exception_handler(SessionBusyError)
+def agent_session_busy(request: Request, error: SessionBusyError):
+    # 409 = "conflict": wait for the previous answer, then ask again
+    return JSONResponse(status_code=409, content={"error": "session_busy", "message": str(error)})
+
+
+@app.exception_handler(AgentStopped)
+def agent_stopped(request: Request, error: AgentStopped):
+    """Gemini stopped the run part-way: clear error + the steps and data gathered so far."""
+    status_code, code = next((s, c) for cls, s, c in GEMINI_ERROR_RESPONSES if isinstance(error.cause, cls))
+    return JSONResponse(status_code=status_code, content={"error": code, "message": str(error.cause), **error.partial})
+
+
+class AgentQuestion(BaseModel):
+    question: str
+    session_id: str | None = None  # leave out for a new conversation; send it back for a follow-up
+
+
+@app.post("/api/agent/run")
+def agent_run(
+    body: AgentQuestion,
+    x_gemini_key: str | None = Header(None, description="Optional: your own Gemini API key"),
+):
+    """Ask the AI Scientist. Gemini chooses research tools; the backend runs them on real data.
+
+    Returns {session_id, steps, report, retrieved_data, notes, gemini_calls_used, ...}.
+    Send session_id back with the next question to ask a follow-up.
+    """
+    user_key = _clean_user_key(x_gemini_key)
+    return run_agent(body.question, session_id=body.session_id, user_key=user_key)
+
+
+@app.get("/api/agent/session/{session_id}")
+def agent_session(session_id: str):
+    """All questions, steps, reports and retrieved data of one session (kept 2 hours after its last use)."""
+    summary = session_summary(session_id)
+    if summary is None:
+        return JSONResponse(
+            status_code=404,
+            content={"error": "session_not_found", "message": "This session does not exist or has expired."},
+        )
+    return summary
