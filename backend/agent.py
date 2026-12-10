@@ -38,7 +38,7 @@ from typing import Callable
 
 from google.genai import types
 
-from gemini_client import CallCounter, GeminiError, generate
+from gemini_client import TIMEOUT_ERRORS, CallCounter, GeminiError, generate
 from schemas import AgentReport, apply_report_rules
 from tools.exoplanets import compare_exoplanets, get_exoplanet_details, search_exoplanets
 from tools.nasa_images import search_nasa_images
@@ -69,15 +69,18 @@ class SessionBusyError(RuntimeError):
 
 
 class AgentStopped(Exception):
-    """Gemini stopped the run (daily limit, budget, bad key, ...).
+    """The run stopped part-way: Gemini refused or failed (daily limit, budget, bad key,
+    timeout...) or something unexpected happened. It never just crashes.
 
-    cause   = the GeminiError that stopped it
-    partial = the normal result shape, with the steps and data gathered so far and report None
+    cause   = the error that stopped it (a GeminiError, or any other exception)
+    partial = the normal result shape, with the steps and data gathered so far, report None,
+              and "failed_stage" (e.g. "Gemini call 3 (research)")
     """
 
-    def __init__(self, cause: GeminiError, partial: dict):
+    def __init__(self, cause: Exception, partial: dict):
         super().__init__(str(cause))
         self.cause, self.partial = cause, partial
+        self.message = str(cause)  # replaced by a safe message for unexpected errors
 
 
 # ======================================================================
@@ -434,7 +437,10 @@ def execute_tool_call(name: str, args) -> dict:
         result = tool.run(clean_args)
     except ValueError as error:  # the tool refused an input (e.g. min_radius > max_radius)
         return finish(None, f"Invalid input: {error}", f"Invalid input: {error}")
-    except Exception as error:  # the data source failed (NASA down, timeout...) or something unexpected
+    except TIMEOUT_ERRORS as error:  # the data source was too slow (e.g. a raw ReadTimeout)
+        message = f"the data source did not answer in time ({type(error).__name__})"
+        return finish(None, f"Tool failed: {message}", f"Failed: {message}")
+    except Exception as error:  # the data source failed (NASA down...) or something unexpected
         message = str(error) or type(error).__name__
         return finish(None, f"Tool failed: {message}", f"Failed: {message}")
 
@@ -590,12 +596,15 @@ class _AgentRun:
         self.notes: list[str] = []
         self.tool_calls_used = 0
         self.model: str | None = None
+        self.stage = "starting"  # what the run is doing right now (shown if it stops)
         self.earlier_turns = list(session.turns)  # the conversation so far (for follow-ups)
         self.earlier_records = dict(session.records)
 
     # ---------- Gemini ----------
 
     def ask_gemini(self, contents, config):
+        purpose = "report" if config is REPORT_CONFIG else "research"
+        self.stage = f"Gemini call {self.counter.used + 1} ({purpose})"
         response, self.model = generate(contents, config, user_key=self.user_key, counter=self.counter)
         return response
 
@@ -641,6 +650,7 @@ class _AgentRun:
     def run_tool_calls(self, calls: list[types.FunctionCall]) -> list[types.Part]:
         """Run the calls Gemini asked for (at the same time) and build the replies for Gemini."""
         gemini_request = self.counter.used  # which Gemini request asked for these calls
+        self.stage = "tool calls: " + ", ".join(call.name or "?" for call in calls)
         planned = []  # (call id, Gemini's call, run it?)
         for call in calls:
             allowed = self.tool_calls_used < self.max_tool_calls
@@ -778,15 +788,23 @@ def run_agent(question: str, session_id: str | None = None, user_key: str | None
     try:
         research_note = run.research()
         report = run.write_report(research_note)
-    except GeminiError as error:
+    except Exception as error:  # Gemini errors AND anything unexpected: stop cleanly, keep the steps
+        if isinstance(error, GeminiError):
+            message = str(error)
+        else:  # unexpected: show only the error type (its text could contain anything)
+            message = f"The run stopped unexpectedly during {run.stage} ({type(error).__name__})."
         done = f"{run.tool_calls_used} tool call(s)" if run.steps else "no tool calls"
-        run.notes.append(f"Stopped after {done} and {run.counter.used} Gemini call(s): {error}")
+        run.notes.append(f"Stopped during {run.stage}, after {done} and {run.counter.used} Gemini call(s): {message}")
         partial = run.result(report=None)
+        partial["failed_stage"] = run.stage
+        partial["error_type"] = type(error).__name__
         turn.update(steps=partial["steps"], report=None, notes=partial["notes"],
                     gemini_calls_used=partial["gemini_calls_used"],
-                    stopped={"error": type(error).__name__, "message": str(error)})
+                    stopped={"error": type(error).__name__, "message": message, "stage": run.stage})
         session.turns.append(turn)
-        raise AgentStopped(error, partial) from None
+        stopped = AgentStopped(error, partial)
+        stopped.message = message
+        raise stopped from error
     finally:
         sessions.finish(session)
 

@@ -544,8 +544,11 @@ def agent_session_busy(request: Request, error: SessionBusyError):
 @app.exception_handler(AgentStopped)
 def agent_stopped(request: Request, error: AgentStopped):
     """Gemini stopped the run part-way: clear error + the steps and data gathered so far."""
-    status_code, code = next((s, c) for cls, s, c in GEMINI_ERROR_RESPONSES if isinstance(error.cause, cls))
-    return JSONResponse(status_code=status_code, content={"error": code, "message": str(error.cause), **error.partial})
+    status_code, code = next(
+        ((s, c) for cls, s, c in GEMINI_ERROR_RESPONSES if isinstance(error.cause, cls)),
+        (500, "agent_failed"),  # not a Gemini problem: an unexpected error inside the run
+    )
+    return JSONResponse(status_code=status_code, content={"error": code, "message": error.message, **error.partial})
 
 
 class AgentQuestion(BaseModel):

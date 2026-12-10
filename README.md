@@ -30,6 +30,7 @@ Then open `backend\.env` and fill in:
 | `GEMINI_API_KEY` | A free key from https://aistudio.google.com/apikey |
 | `GEMINI_MODEL` | A Flash model your key can use, e.g. `gemini-3.6-flash`. To see the list, run `$env:RUN_LIVE_GEMINI = "1"` and then `backend\.venv\Scripts\python.exe backend\tests\test_gemini_models.py`. |
 | `GEMINI_DAILY_BUDGET` | Optional, default `15`. Maximum Gemini calls per day made with the server's own key. When it is used up, the API refuses politely instead of calling Gemini. |
+| `GEMINI_TIMEOUT_SECONDS` | Optional, default `90`. How long to wait for one Gemini answer. A timeout is not retried (to protect the daily quota); the API answers **502** with the steps gathered so far. |
 | `NASA_API_KEY` | A free key from https://api.nasa.gov |
 | `SIMBAD_TAP_URLS`, `SIMBAD_TIMEOUT_SECONDS` | Already filled in. Leave as is. |
 

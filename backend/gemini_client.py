@@ -29,8 +29,31 @@ import httpx
 from google import genai
 from google.genai import errors, types
 
+# The Gemini SDK sends its requests with "httpx2" (a fork of httpx) when it is installed.
+# httpx2's errors (e.g. httpx2.ReadTimeout) are NOT httpx errors, so we catch both kinds.
+try:
+    import httpx2
+
+    NETWORK_ERRORS = (httpx.HTTPError, httpx2.HTTPError)
+    TIMEOUT_ERRORS = (httpx.TimeoutException, httpx2.TimeoutException)
+except ImportError:  # httpx2 not installed: the SDK uses plain httpx
+    NETWORK_ERRORS = (httpx.HTTPError,)
+    TIMEOUT_ERRORS = (httpx.TimeoutException,)
+
 # Without a time limit, one stuck Gemini call could make a request hang forever.
-REQUEST_TIMEOUT_SECONDS = 45
+# Set GEMINI_TIMEOUT_SECONDS in backend/.env to change it (default 90 seconds).
+# A timeout is never retried, so a slow answer cannot use up the daily quota.
+DEFAULT_TIMEOUT_SECONDS = 90
+
+
+def timeout_seconds() -> int:
+    """The Gemini time limit in seconds, from .env (default 90)."""
+    try:
+        value = int(os.environ.get("GEMINI_TIMEOUT_SECONDS", DEFAULT_TIMEOUT_SECONDS))
+        return value if value > 0 else DEFAULT_TIMEOUT_SECONDS
+    except ValueError:
+        return DEFAULT_TIMEOUT_SECONDS
+
 MAX_RETRIES = 2  # in total, for one generate() call
 WAIT_BEFORE_RETRY_SECONDS = [2, 5]  # before retry 1, before retry 2
 DEFAULT_DAILY_BUDGET = 15
@@ -182,7 +205,7 @@ def get_client(user_key: str | None = None) -> genai.Client:
             "or send your own key in the X-Gemini-Key header."
         )
     # HttpOptions.timeout is in milliseconds.
-    return genai.Client(api_key=key, http_options=types.HttpOptions(timeout=REQUEST_TIMEOUT_SECONDS * 1000))
+    return genai.Client(api_key=key, http_options=types.HttpOptions(timeout=timeout_seconds() * 1000))
 
 
 # ---------- what kind of error is it? ----------
@@ -252,9 +275,14 @@ def generate(contents, config, user_key: str | None = None, counter: CallCounter
         except errors.APIError as error:
             # Keep what we need: Python deletes "error" when this except block ends.
             kind, code, status = _kind_of_error(error), error.code, error.status
-        except httpx.HTTPError as error:
+        except TIMEOUT_ERRORS as error:
             raise GeminiError(
-                f"Gemini did not answer ({type(error).__name__}, {model}). Please try again in a minute."
+                f"Gemini did not answer within {timeout_seconds()} seconds "
+                f"({type(error).__name__}, {model}). Please try again in a minute."
+            ) from None
+        except NETWORK_ERRORS as error:
+            raise GeminiError(
+                f"Gemini could not be reached ({type(error).__name__}, {model}). Please try again in a minute."
             ) from None
 
         if kind == "bad_key":

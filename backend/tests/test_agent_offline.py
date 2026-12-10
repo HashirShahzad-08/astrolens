@@ -124,6 +124,7 @@ def fixture_nasa_get(url, params=None, timeout=None):
                            json=lambda: {"collection": {"items": [item]}})
 
 
+REAL_RUN_QUERY = exoplanets.run_query  # kept to test its timeout handling (with a fake network)
 exoplanets.run_query = fixture_run_query
 simbad._query = fixture_simbad_query
 nasa_images.httpx = SimpleNamespace(get=fixture_nasa_get, TimeoutException=httpx.TimeoutException,
@@ -368,7 +369,7 @@ check("server budget used up mid-run -> 429 'gemini_budget_used_up'",
       response.status_code == 429 and body["error"] == "gemini_budget_used_up", body.get("message", ""))
 check("... with the steps made so far (2) and no report", len(body["steps"]) == 2 and body["report"] is None)
 check("... and the real data gathered so far", sorted(body["retrieved_data"]) == ["call_1", "call_2"])
-check("... and a clear note", any("Stopped after 2 tool call(s)" in n for n in body["notes"]), body["notes"][-1])
+check("... and a clear note", any("after 2 tool call(s)" in n for n in body["notes"]), body["notes"][-1])
 check("no Gemini request was made beyond the budget", len(fake.requests) == 2 and body["gemini_calls_used"] == 2)
 
 fake = use_fake([fake_tool_calls(detail_call), daily_limit()])
@@ -538,6 +539,65 @@ check("the system instruction contains the new honesty rules",
           ("estimated from a mass-radius relation, not directly measured",
            "method not stated in the retrieved data", "st_spectype", '"Interpretation:"',
            'sort_by="closest_to_earth_radius"', "uncertainties")))
+
+# ---------- 10. timeouts: never crash the run ----------
+print("\nTIMEOUTS")
+import httpx2  # noqa: E402  (the HTTP library the Gemini SDK uses)
+
+fake = use_fake([fake_tool_calls(detail_call), httpx2.ReadTimeout("TEST FAKE: Gemini read timeout")])
+response = client.post("/api/agent/run", json={"question": "Gemini times out"})
+body = response.json()
+check("Gemini ReadTimeout (httpx2) -> clean 502 'gemini_unavailable', not a crash",
+      response.status_code == 502 and body["error"] == "gemini_unavailable", body.get("message", ""))
+check("... message says Gemini did not answer in time", f"did not answer within {gemini_client.timeout_seconds()} seconds" in body["message"])
+check("... the steps so far are kept", len(body["steps"]) == 1 and body["report"] is None)
+check("... and the failed stage is named", body["failed_stage"] == "Gemini call 2 (research)", body["failed_stage"])
+
+saved_timeout = os.environ.pop("GEMINI_TIMEOUT_SECONDS", None)
+default_timeout = gemini_client.timeout_seconds()
+os.environ["GEMINI_TIMEOUT_SECONDS"] = "30"
+from_env = gemini_client.timeout_seconds()
+os.environ["GEMINI_TIMEOUT_SECONDS"] = "not a number"
+bad_value = gemini_client.timeout_seconds()
+os.environ.pop("GEMINI_TIMEOUT_SECONDS")
+if saved_timeout is not None:
+    os.environ["GEMINI_TIMEOUT_SECONDS"] = saved_timeout
+check("GEMINI_TIMEOUT_SECONDS: default 90, read from .env, bad value -> 90",
+      (default_timeout, from_env, bad_value) == (90, 30, 90), f"{default_timeout}, {from_env}, {bad_value}")
+
+def fixture_timeout(adql):
+    raise httpx.ReadTimeout("TEST FIXTURE: archive read timeout")
+
+exoplanets.run_query = fixture_timeout
+fake = use_fake([fake_tool_calls(("search_exoplanets", {"max_radius": 1.2})), fake_text(), fake_report()])
+result = agent.run_agent("Archive times out")
+exoplanets.run_query = fixture_run_query
+check("tool ReadTimeout -> error result for that step, the run continues to a report",
+      result["steps"][0]["error"] and "did not answer in time" in result["steps"][0]["result_summary"]
+      and result["report"] is not None, result["steps"][0]["result_summary"])
+
+attempts = []
+def fixture_slow_get(url, params=None, timeout=None):
+    attempts.append(timeout)
+    raise httpx.ReadTimeout("TEST FIXTURE: archive read timeout")
+
+exoplanets.httpx = SimpleNamespace(get=fixture_slow_get, TimeoutException=httpx.TimeoutException, HTTPError=httpx.HTTPError)
+exoplanets.run_query = REAL_RUN_QUERY
+outcome = agent.execute_tool_call("search_exoplanets", {"max_radius": 1.2})
+exoplanets.run_query = fixture_run_query
+exoplanets.httpx = httpx
+check("real run_query: timeout -> 1 retry, then a clear error step",
+      len(attempts) == 2 and outcome["error"] and "no answer within 30 seconds" in outcome["summary"], outcome["summary"])
+
+fake = use_fake([fake_tool_calls(detail_call), RuntimeError("TEST FAKE: something unexpected with secret-looking text")])
+response = client.post("/api/agent/run", json={"question": "Something unexpected"})
+body = response.json()
+check("unexpected error -> clean 500 'agent_failed' with the steps so far",
+      response.status_code == 500 and body["error"] == "agent_failed" and len(body["steps"]) == 1, body.get("message", ""))
+check("... the message names the stage and type only (not the error's text)",
+      "RuntimeError" in body["message"] and "secret-looking" not in response.text)
+session = client.get(f"/api/agent/session/{body['session_id']}")
+check("... and the session is not stuck 'running'", session.json()["running"] is False)
 
 print(f"\n{sum(results)}/{len(results)} checks passed")
 sys.exit(0 if all(results) else 1)

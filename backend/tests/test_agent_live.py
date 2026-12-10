@@ -12,6 +12,7 @@ Run from the project root (PowerShell):
 
 import json
 import sys
+import traceback
 from pathlib import Path
 
 from gemini_helpers import LIVE, hide_key
@@ -56,15 +57,35 @@ def show(result: dict) -> None:
         print(f"  - {note}")
 
 
+def where(error: BaseException) -> str:
+    """File, line and function where an error was raised (the root cause if it was wrapped).
+    Only code locations are printed: no variable values, so no key can appear."""
+    while error.__cause__ is not None:
+        error = error.__cause__
+    frames = traceback.extract_tb(error.__traceback__)
+    if not frames:
+        return "(no traceback)"
+    own = [f for f in frames if "astrolens" in f.filename.lower()] or frames  # prefer our own code
+    lines = [f"{Path(f.filename).name}:{f.lineno} in {f.name}()" for f in own[-4:]]
+    last = frames[-1]
+    if last not in own[-4:]:
+        lines.append(f"(raised in {Path(last.filename).name}:{last.lineno} in {last.name}())")
+    return "\n    ".join(lines)
+
+
 print("QUESTION:", QUESTION)
 try:
     result = run_agent(QUESTION, max_gemini_calls=MAX_GEMINI_CALLS)
 except AgentStopped as stopped:
-    print(f"\nSTOPPED: {hide_key(str(stopped.cause))}")
+    print(f"\nSTOPPED during: {stopped.partial.get('failed_stage')}")
+    print(f"  error type: {stopped.partial.get('error_type')}")
+    print(f"  message: {hide_key(stopped.message)}")
+    print(f"  where:\n    {where(stopped)}")
     show(stopped.partial)
     sys.exit(1)
-except Exception as error:  # anything else: show the type and message, never a key
+except Exception as error:  # anything else: show the type and location, never a key
     print(f"\nFAILED: {type(error).__name__}: {hide_key(str(error))[:400]}")
+    print(f"  where:\n    {where(error)}")
     sys.exit(1)
 
 show(result)
