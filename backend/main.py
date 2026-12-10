@@ -8,7 +8,9 @@ Then open http://127.0.0.1:8000/docs to try the routes in the browser.
 
 import copy
 import hashlib
+import json
 import os
+import queue
 import threading
 from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timezone
@@ -17,7 +19,8 @@ from pathlib import Path
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, Header, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse, StreamingResponse
 from google.genai import types
 from pydantic import BaseModel
 
@@ -57,10 +60,14 @@ load_dotenv(Path(__file__).resolve().parent / ".env")
 
 app = FastAPI(title="AstroLens API")
 
-# Let the React dev server (Vite, port 5173) call this API from the browser.
+# Let the React dev server (Vite, port 5173) and `npm run preview` (port 4173) call this API
+# from the browser (including GET /api/status for the "Gemini calls left today" counter).
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origins=[
+        "http://localhost:5173", "http://127.0.0.1:5173",
+        "http://localhost:4173", "http://127.0.0.1:4173",
+    ],
     allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
@@ -541,14 +548,20 @@ def agent_session_busy(request: Request, error: SessionBusyError):
     return JSONResponse(status_code=409, content={"error": "session_busy", "message": str(error)})
 
 
-@app.exception_handler(AgentStopped)
-def agent_stopped(request: Request, error: AgentStopped):
-    """Gemini stopped the run part-way: clear error + the steps and data gathered so far."""
+def _stopped_content(error: AgentStopped) -> tuple[int, dict]:
+    """HTTP status + body for a stopped run (shared by /api/agent/run and /api/agent/stream)."""
     status_code, code = next(
         ((s, c) for cls, s, c in GEMINI_ERROR_RESPONSES if isinstance(error.cause, cls)),
         (500, "agent_failed"),  # not a Gemini problem: an unexpected error inside the run
     )
-    return JSONResponse(status_code=status_code, content={"error": code, "message": error.message, **error.partial})
+    return status_code, {"error": code, "message": error.message, **error.partial}
+
+
+@app.exception_handler(AgentStopped)
+def agent_stopped(request: Request, error: AgentStopped):
+    """Gemini stopped the run part-way: clear error + the steps and data gathered so far."""
+    status_code, content = _stopped_content(error)
+    return JSONResponse(status_code=status_code, content=content)
 
 
 class AgentQuestion(BaseModel):
@@ -568,6 +581,70 @@ def agent_run(
     """
     user_key = _clean_user_key(x_gemini_key)
     return run_agent(body.question, session_id=body.session_id, user_key=user_key)
+
+
+def _sse(kind: str, data: dict) -> str:
+    """One Server-Sent Event: an "event:" line, a "data:" line with JSON, then a blank line."""
+    return f"event: {kind}\ndata: {json.dumps(data, ensure_ascii=False, default=str)}\n\n"
+
+
+@app.post("/api/agent/stream")
+async def agent_stream(
+    body: AgentQuestion,
+    x_gemini_key: str | None = Header(None, description="Optional: your own Gemini API key"),
+):
+    """The same AI Scientist run as /api/agent/run, sent LIVE as Server-Sent Events.
+
+    Events, in order:
+      start        {session_id, question, follow_up}
+      status       {stage}                          before each Gemini call (optional to show)
+      step_started {id, tool, arguments}            a tool call begins
+      step         {id, tool, arguments, result_summary, duration_ms, error, ok}   it finished
+      report       {...the same JSON as /api/agent/run returns...}
+        OR error   {error, message, status, steps, retrieved_data, notes, failed_stage, ...}
+      done         {}
+    Problems found BEFORE the run starts (empty question, unknown session, session busy,
+    bad key header) are normal JSON errors (400/404/409), exactly like /api/agent/run.
+    """
+    user_key = _clean_user_key(x_gemini_key)
+    events: queue.Queue = queue.Queue()
+
+    def work():
+        # Runs in its own thread: run_agent is ordinary (blocking) code.
+        try:
+            result = run_agent(body.question, session_id=body.session_id, user_key=user_key,
+                               on_event=lambda kind, data: events.put((kind, data)))
+            events.put(("report", result))
+        except AgentStopped as stopped:
+            status_code, content = _stopped_content(stopped)
+            events.put(("error", {**content, "status": status_code}))
+        except Exception as error:  # refused before it started (raised before the "start" event)
+            events.put(("refused", error))
+        events.put(("done", {}))
+
+    threading.Thread(target=work, daemon=True).start()
+
+    # Wait for the first event: either "start" or a refusal (then answer with a normal JSON error).
+    first = await run_in_threadpool(events.get)
+    if first[0] == "refused":
+        raise first[1]  # handled by the exception handlers above (400/404/409)
+
+    def stream():
+        kind, data = first
+        while True:
+            if kind == "refused":  # should not happen after "start", but never send a raw exception
+                kind, data = "error", {"error": "agent_failed", "status": 500, "steps": [],
+                                       "message": f"The run stopped unexpectedly ({type(data).__name__})."}
+            yield _sse(kind, data)
+            if kind == "done":
+                return
+            kind, data = events.get()
+
+    return StreamingResponse(
+        stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @app.get("/api/agent/session/{session_id}")

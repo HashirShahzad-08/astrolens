@@ -194,6 +194,33 @@ status = gemini_client.budget.status()
 check("calls with the user's own key still work and are NOT counted",
       len(fake.calls) == 3 and status["calls_used_today"] == 2, f"used={status['calls_used_today']}/{status['daily_budget']}")
 
+# ---------- 6b. dropped connection: retried ONCE after 2 s; timeouts never retried ----------
+print("\nDROPPED CONNECTION")
+import httpx  # noqa: E402
+import httpx2  # noqa: E402  (the HTTP library the Gemini SDK uses)
+
+fake = use_fake([httpx2.RemoteProtocolError("TEST FAKE: server disconnected")])
+response, model = generate("test prompt", None)
+check("one dropped connection, then success -> answer returned (2 calls, 2 s wait)",
+      model == PRIMARY and fake.calls == [PRIMARY, PRIMARY] and waits == [2], f"calls={len(fake.calls)} waits={waits}")
+fake = use_fake([httpx.ConnectError("TEST FAKE: connect failed"), httpx2.ReadError("TEST FAKE: read failed")])
+error = expect_error(GeminiError)
+check("dropped twice -> clear error that says 'connection dropped twice' (no third try)",
+      error is not None and "connection dropped twice" in str(error) and len(fake.calls) == 2, str(error))
+for timeout_error in (httpx2.ReadTimeout("TEST FAKE"), httpx.ConnectTimeout("TEST FAKE")):
+    fake = use_fake([timeout_error])
+    error = expect_error(GeminiError)
+    check(f"{type(timeout_error).__module__}.{type(timeout_error).__name__} -> NOT retried (1 call, no wait)",
+          error is not None and len(fake.calls) == 1 and waits == [] and "did not answer within" in str(error))
+fake = use_fake([httpx2.RemoteProtocolError("TEST FAKE"), daily_limit()])
+error = expect_error(GeminiDailyLimitError)
+check("dropped, then daily limit -> stops (daily limit is not retried)", error is not None and len(fake.calls) == 2)
+counter = gemini_client.CallCounter(1)
+fake = use_fake([httpx2.RemoteProtocolError("TEST FAKE")])
+error = expect_error(gemini_client.GeminiCallLimitError, counter=counter)
+check("the retry counts towards the per-question maximum (max 1 -> no retry)",
+      error is not None and len(fake.calls) == 1 and counter.used == 1, str(error))
+
 # ---------- 7. image cache + routes (TestClient: no real server, no network) ----------
 print("\nIMAGE CACHE AND ROUTES")
 client = TestClient(main.app)

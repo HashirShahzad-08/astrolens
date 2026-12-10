@@ -565,6 +565,17 @@ if saved_timeout is not None:
 check("GEMINI_TIMEOUT_SECONDS: default 90, read from .env, bad value -> 90",
       (default_timeout, from_env, bad_value) == (90, 30, 90), f"{default_timeout}, {from_env}, {bad_value}")
 
+fake = use_fake([fake_tool_calls(detail_call), httpx2.RemoteProtocolError("TEST FAKE: dropped"), fake_text(), fake_report()])
+result = agent.run_agent("Connection drops once")
+check("agent: one dropped Gemini connection -> retried, report produced (retry counted: 4 calls)",
+      result["report"] is not None and result["gemini_calls_used"] == 4, str(result["gemini_calls_used"]))
+fake = use_fake([fake_tool_calls(detail_call), httpx2.RemoteProtocolError("TEST FAKE"), httpx2.ReadError("TEST FAKE")])
+response = client.post("/api/agent/run", json={"question": "Connection drops twice"})
+body = response.json()
+check("agent: dropped twice -> clear 502 with the steps so far and a note saying 'connection dropped twice'",
+      response.status_code == 502 and len(body["steps"]) == 1
+      and any("connection dropped twice" in note for note in body["notes"]), body.get("message", ""))
+
 def fixture_timeout(adql):
     raise httpx.ReadTimeout("TEST FIXTURE: archive read timeout")
 
@@ -598,6 +609,107 @@ check("... the message names the stage and type only (not the error's text)",
       "RuntimeError" in body["message"] and "secret-looking" not in response.text)
 session = client.get(f"/api/agent/session/{body['session_id']}")
 check("... and the session is not stuck 'running'", session.json()["running"] is False)
+
+# ---------- 11. live stream: POST /api/agent/stream (Server-Sent Events) ----------
+print("\nLIVE STREAM (SSE)")
+import json  # noqa: E402
+
+
+def read_stream(response) -> list[tuple[str, dict]]:
+    """Split a Server-Sent Events body into (event name, data) pairs."""
+    events = []
+    for block in response.text.strip().split("\n\n"):
+        lines = dict(line.split(": ", 1) for line in block.splitlines())
+        events.append((lines["event"], json.loads(lines["data"])))
+    return events
+
+
+fake = use_fake([
+    fake_tool_calls(("search_exoplanets", {"max_radius": 1.25, "limit": 3})),
+    fake_tool_calls(("get_exoplanet_details", {"name": "TEST-FIXTURE-1 b"}), ("search_exoplanets", {"min_radius": 5, "max_radius": 1})),
+    fake_text(),
+    fake_report([Finding(statement="TEST-FIXTURE-1 b has a radius of 0.95.", kind="retrieved", evidence=["call_1"])]),
+])
+response = client.post("/api/agent/stream", json={"question": "Stream: Earth-sized planets"})
+events = read_stream(response)
+names = [name for name, _ in events]
+check("stream answers 200 as text/event-stream",
+      response.status_code == 200 and response.headers["content-type"].startswith("text/event-stream"))
+check("events come in order: start, (status, step_started, step)..., report, done",
+      names[0] == "start" and names[-2:] == ["report", "done"] and "error" not in names, " ".join(names))
+steps = [data for name, data in events if name == "step"]
+started = [data["id"] for name, data in events if name == "step_started"]
+check("one 'step' event per tool call, ids call_1..call_3, each after its 'step_started'",
+      [s["id"] for s in steps] == ["call_1", "call_2", "call_3"] == started
+      and all(names.index("step_started") < names.index("step") for _ in [0]), str([s["id"] for s in steps]))
+check("step events carry tool, arguments, summary, duration and ok",
+      all({"tool", "arguments", "result_summary", "duration_ms", "ok", "error"} <= set(s) for s in steps)
+      and steps[0]["arguments"] == {"max_radius": 1.25, "limit": 3})
+check("a failed tool call is a step with ok = false (the stream goes on)",
+      steps[2]["ok"] is False and steps[2]["error"] is True and steps[0]["ok"] is True, steps[2]["result_summary"])
+check("'status' events name each Gemini call",
+      [d["stage"] for n, d in events if n == "status"][:1] == ["Gemini call 1 (research)"]
+      and [d["stage"] for n, d in events if n == "status"][-1] == "Gemini call 4 (report)")
+report_event = events[-2][1]
+check("the 'report' event is the same result as /api/agent/run (report, retrieved_data, notes, calls used)",
+      report_event["report"]["title"] == "TEST FAKE report" and sorted(report_event["retrieved_data"]) == ["call_1", "call_2"]
+      and report_event["gemini_calls_used"] == 4 and "notes" in report_event
+      and report_event["session_id"] == events[0][1]["session_id"])
+stream_session = events[0][1]["session_id"]
+
+fake = use_fake([fake_tool_calls(detail_call), fake_text(), fake_report()])
+response = client.post("/api/agent/stream", json={"question": "Stream follow-up", "session_id": stream_session})
+events = read_stream(response)
+check("follow-up in the same session: start says follow_up, ids continue (call_4)",
+      events[0][1] == {"session_id": stream_session, "question": "Stream follow-up", "follow_up": True}
+      and [d["id"] for n, d in events if n == "step"] == ["call_4"])
+
+fake = use_fake([fake_tool_calls(detail_call), httpx2.ReadTimeout("TEST FAKE: Gemini read timeout")])
+response = client.post("/api/agent/stream", json={"question": "Stream: Gemini times out"})
+events = read_stream(response)
+names = [name for name, _ in events]
+error_event = events[-2][1]
+check("Gemini timeout mid-stream -> step, then 'error', then 'done' (no 'report')",
+      names[0] == "start" and names[-2:] == ["error", "done"] and "report" not in names and "step" in names, " ".join(names))
+check("... the error event has a clear message, status 502, the failed stage and the steps so far",
+      error_event["error"] == "gemini_unavailable" and error_event["status"] == 502
+      and "did not answer within" in error_event["message"] and error_event["failed_stage"] == "Gemini call 2 (research)"
+      and len(error_event["steps"]) == 1, error_event["message"])
+
+fake = use_fake([fake_tool_calls(detail_call), fake_text(), fake_report()], budget=2)
+events = read_stream(client.post("/api/agent/stream", json={"question": "Stream: budget"}))
+check("server budget used up -> 'error' event 'gemini_budget_used_up' (429) with the steps so far",
+      events[-2][0] == "error" and events[-2][1]["error"] == "gemini_budget_used_up" and events[-2][1]["status"] == 429
+      and len(events[-2][1]["steps"]) == 1, events[-2][1].get("message", ""))
+
+fake = use_fake([RuntimeError("TEST FAKE: unexpected secret-looking text")])
+response = client.post("/api/agent/stream", json={"question": "Stream: unexpected"})
+events = read_stream(response)
+check("unexpected error -> 'error' event 'agent_failed' (500), no exception text leaked",
+      [n for n, _ in events] == ["start", "status", "error", "done"] and events[2][1]["error"] == "agent_failed"
+      and "secret-looking" not in response.text)
+
+fake = use_fake([])
+response = client.post("/api/agent/stream", json={"question": "   "})
+check("empty question -> normal JSON 400 before any stream (no Gemini call)",
+      response.status_code == 400 and response.json()["error"] == "invalid_question" and fake.requests == [])
+response = client.post("/api/agent/stream", json={"question": "x", "session_id": "no-such-session"})
+check("unknown session -> normal JSON 404", response.status_code == 404 and response.json()["error"] == "session_not_found")
+response = client.post("/api/agent/stream", json={"question": "x"}, headers={"X-Gemini-Key": "bad key with spaces"})
+check("bad X-Gemini-Key header -> 400, and the header value is never echoed",
+      response.status_code == 400 and "spaces" not in response.text)
+
+fake = use_fake([fake_tool_calls(detail_call), fake_text(), fake_report()], budget=0)
+user_key = "TEST-FAKE-USER-KEY-STREAM-0000"
+response = client.post("/api/agent/stream", json={"question": "Stream with my key"}, headers={"X-Gemini-Key": user_key})
+events = read_stream(response)
+check("own key via X-Gemini-Key works on the stream (server budget 0 is not used) and is never sent back",
+      events[-2][0] == "report" and user_key not in response.text)
+
+response = client.get("/api/status", headers={"Origin": "http://localhost:5173"})
+check("GET /api/status allows the page's origin (CORS) and has calls_left_today",
+      response.headers.get("access-control-allow-origin") == "http://localhost:5173"
+      and "calls_left_today" in response.json()["gemini"])
 
 print(f"\n{sum(results)}/{len(results)} checks passed")
 sys.exit(0 if all(results) else 1)

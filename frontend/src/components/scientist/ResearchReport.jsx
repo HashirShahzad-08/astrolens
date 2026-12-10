@@ -1,0 +1,274 @@
+import { CircleAlert, ExternalLink, KeyRound, ShieldCheck } from 'lucide-react'
+import { cn } from '../../lib/cn.js'
+import { AIInterpretationChip, RetrievedChip, UnavailableChip } from '../ui/Chips.jsx'
+
+// The "Research report" panel of one question. Everything shown comes from the backend's
+// events: the report text (Gemini), retrieved_data and notes (the backend). Nothing is made up here.
+export function ResearchReport({ turn, knownStepIds, onEvidence, onFollowUp, onOpenSettings, busy }) {
+  const { report, error, running } = turn
+
+  return (
+    <section aria-label="Research report" className="border border-hairline bg-black/70">
+      <header className="flex items-center justify-between gap-3 border-b border-hairline px-4 py-3 sm:px-6">
+        <h3 className="caps text-[11px] text-fg-muted">Research report</h3>
+        {turn.gemini_calls_used != null && (
+          <span className="font-mono text-[10.5px] text-fg-faint">
+            {turn.gemini_calls_used} Gemini call{turn.gemini_calls_used === 1 ? '' : 's'}
+            {turn.model ? ` · ${turn.model}` : ''}
+          </span>
+        )}
+      </header>
+
+      <div className="space-y-8 p-4 sm:p-6">
+        {running && !report && (
+          <p className="text-sm leading-relaxed text-fg-faint">
+            The report appears here when the agent has finished. The steps on the left are real tool calls as they
+            happen.
+          </p>
+        )}
+
+        {error && <ErrorBox error={error} onOpenSettings={onOpenSettings} />}
+
+        {report && (
+          <ReportBody report={report} retrievedData={turn.retrieved_data ?? {}} knownStepIds={knownStepIds} onEvidence={onEvidence} onFollowUp={onFollowUp} busy={busy} />
+        )}
+
+        {turn.notes?.length > 0 && (
+          <Block title="Notes from the backend checks">
+            <p className="mb-3 text-xs leading-relaxed text-fg-faint">
+              Written by the AstroLens backend, not by Gemini: corrections its safety checks made, or why the run stopped.
+            </p>
+            <ul className="space-y-2">
+              {turn.notes.map((note, index) => (
+                <li key={index} className="flex gap-2 text-sm leading-relaxed text-fg-muted">
+                  <ShieldCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-fg-faint" />
+                  <span>{note}</span>
+                </li>
+              ))}
+            </ul>
+          </Block>
+        )}
+
+        {Object.keys(turn.retrieved_data ?? {}).length > 0 && <Sources retrievedData={turn.retrieved_data} />}
+      </div>
+    </section>
+  )
+}
+
+function Block({ title, children }) {
+  return (
+    <div>
+      <h4 className="mb-3 caps text-[11px] text-fg-faint">{title}</h4>
+      {children}
+    </div>
+  )
+}
+
+function ReportBody({ report, retrievedData, knownStepIds, onEvidence, onFollowUp, busy }) {
+  return (
+    <>
+      <div>
+        <h3 className="font-display text-2xl leading-tight font-bold tracking-[0.03em] uppercase sm:text-[1.75rem]">
+          {report.title}
+        </h3>
+        <p className="mt-3 leading-relaxed text-fg-muted">{report.summary}</p>
+        <div className="mt-3">
+          <AIInterpretationChip />
+          <span className="ml-2 text-xs text-fg-faint">Title and summary are written by Gemini.</span>
+        </div>
+      </div>
+
+      {report.findings?.length > 0 && (
+        <Block title="Findings">
+          <ul className="divide-y divide-hairline border-y border-hairline">
+            {report.findings.map((finding, index) => (
+              <li key={index} className="space-y-2.5 py-4">
+                {finding.kind === 'retrieved' ? (
+                  <RetrievedChip source={sourceNames(finding.evidence, retrievedData)} />
+                ) : (
+                  <AIInterpretationChip />
+                )}
+                <p className={cn('leading-relaxed', finding.kind === 'retrieved' ? 'text-fg' : 'text-fg-muted')}>
+                  {finding.statement}
+                </p>
+                {finding.evidence?.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="mr-1 font-mono text-[10.5px] text-fg-faint uppercase">Evidence</span>
+                    {finding.evidence.map((id) => (
+                      <button
+                        key={id}
+                        type="button"
+                        disabled={!knownStepIds.has(id)}
+                        onClick={() => onEvidence(id)}
+                        title={knownStepIds.has(id) ? `Show step ${id}` : `${id} is not in this conversation's steps`}
+                        className="border border-hairline-strong px-2 py-1 font-mono text-[11px] text-fg-muted transition-colors hover:border-fg hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        {id}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Block>
+      )}
+
+      {report.comparison_notes?.length > 0 && (
+        <Block title="Comparison notes">
+          <TextList items={report.comparison_notes} />
+        </Block>
+      )}
+
+      {report.missing_data?.length > 0 && (
+        <Block title="Missing data">
+          <ul className="space-y-2">
+            {report.missing_data.map((item, index) => (
+              <li key={index} className="flex flex-col items-start gap-2 border border-warn-400/30 bg-warn-400/[0.05] p-3 sm:flex-row sm:items-center">
+                <UnavailableChip />
+                <span className="text-sm leading-relaxed text-warn-200">{item}</span>
+              </li>
+            ))}
+          </ul>
+        </Block>
+      )}
+
+      {report.limitations?.length > 0 && (
+        <Block title="Limitations">
+          <TextList items={report.limitations} />
+        </Block>
+      )}
+
+      {report.suggested_follow_ups?.length > 0 && (
+        <Block title="Suggested follow-ups">
+          <div className="flex flex-wrap gap-2">
+            {report.suggested_follow_ups.map((question) => (
+              <button
+                key={question}
+                type="button"
+                disabled={busy}
+                onClick={() => onFollowUp(question)}
+                className="border border-hairline-strong px-3 py-2 text-left text-sm text-fg-muted transition-colors hover:border-fg hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {question}
+              </button>
+            ))}
+          </div>
+        </Block>
+      )}
+    </>
+  )
+}
+
+// The real source names behind a finding's evidence ids (from retrieved_data), e.g. "NASA Exoplanet Archive".
+function sourceNames(evidence, retrievedData) {
+  const names = [...new Set((evidence ?? []).map((id) => retrievedData[id]?.source?.name).filter(Boolean))]
+  return names.length ? names.join(', ') : 'tool results'
+}
+
+function TextList({ items }) {
+  return (
+    <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-fg-muted marker:text-fg-faint">
+      {items.map((item, index) => (
+        <li key={index}>{item}</li>
+      ))}
+    </ul>
+  )
+}
+
+// A long link shown short: domain + the start of the path, e.g.
+// "exoplanetarchive.ipac.caltech.edu/TAP/sync…". The link itself (and its hover title) keeps the full URL.
+const MAX_PATH_CHARS = 24
+function shortUrl(url) {
+  try {
+    const { hostname, pathname, search, hash } = new URL(url)
+    const rest = (pathname === '/' ? '' : pathname) + search + hash
+    return hostname + (rest.length > MAX_PATH_CHARS ? `${rest.slice(0, MAX_PATH_CHARS)}…` : rest)
+  } catch {
+    return url.length > 60 ? `${url.slice(0, 60)}…` : url // not a normal URL: just cut it
+  }
+}
+
+// Sources come from retrieved_data, which the BACKEND attaches from the real tool results.
+function Sources({ retrievedData }) {
+  return (
+    <Block title="Sources">
+      <p className="mb-3 text-xs leading-relaxed text-fg-faint">
+        Attached by the AstroLens backend from the real tool results, grouped by tool call. Gemini does not write these.
+      </p>
+      <ul className="divide-y divide-hairline border-y border-hairline">
+        {Object.entries(retrievedData).map(([callId, record]) => (
+          <li key={callId} className="flex flex-col gap-1.5 py-3 sm:flex-row sm:items-baseline sm:gap-4">
+            <span className="w-16 shrink-0 font-mono text-[11px] text-fg-faint">{callId}</span>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm text-fg">
+                {record.source?.name ?? 'Source name unavailable'}
+                <span className="ml-2 font-mono text-[11px] text-fg-faint">{record.tool}</span>
+              </p>
+              {record.source?.url ? (
+                <a
+                  href={record.source.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  title={record.source.url}
+                  className="mt-0.5 inline-flex max-w-full items-center gap-1 font-mono text-[11.5px] break-all text-fg-muted underline decoration-hairline-strong underline-offset-4 hover:text-fg"
+                >
+                  {shortUrl(record.source.url)}
+                  <ExternalLink aria-hidden="true" className="size-3 shrink-0" />
+                </a>
+              ) : (
+                <p className="text-xs text-warn-300">URL unavailable</p>
+              )}
+              <p className="mt-0.5 font-mono text-[11px] text-fg-faint">
+                retrieved {record.source?.retrieved_at ?? 'time unavailable'}
+              </p>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </Block>
+  )
+}
+
+// A run that stopped: a clear message, what to do next, and (above/left) the steps it got to.
+function ErrorBox({ error, onOpenSettings }) {
+  const hint = ERROR_HINTS[error.kind] ?? null
+  return (
+    <div role="alert" className="border border-warn-400/50 bg-warn-400/[0.07] p-4">
+      <p className="flex items-center gap-2 font-display font-semibold tracking-[0.06em] text-warn-300 uppercase">
+        <CircleAlert aria-hidden="true" className="size-4 shrink-0" />
+        {ERROR_TITLES[error.kind] ?? 'The run stopped'}
+      </p>
+      <p className="mt-2 text-sm leading-relaxed text-warn-200">{error.message}</p>
+      {hint && <p className="mt-2 text-sm leading-relaxed text-fg-muted">{hint}</p>}
+      {error.kind === 'limit' && (
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          className="caps mt-3 inline-flex items-center gap-2 border border-fg px-3 py-2 text-[10.5px] text-fg transition-colors hover:bg-white/15"
+        >
+          <KeyRound aria-hidden="true" className="size-3.5" />
+          Use your own Gemini key
+        </button>
+      )}
+      {error.failedStage && <p className="mt-3 font-mono text-[11px] text-fg-faint">Stopped during: {error.failedStage}</p>}
+    </div>
+  )
+}
+
+const ERROR_TITLES = {
+  limit: 'Daily Gemini limit reached',
+  timeout: 'Gemini took too long',
+  offline: 'Backend not connected',
+  key: 'Problem with the Gemini key',
+  session: 'Conversation expired',
+}
+
+const ERROR_HINTS = {
+  limit: 'You can keep going with your own free Gemini key: it stays in this browser tab only.',
+  timeout: 'Nothing is lost: the steps finished so far are shown. Try again in a minute.',
+  offline:
+    'Start the backend (see "Run the backend" in the README), then ask again.',
+  key: 'Check the key in Settings, or clear it to use the server key.',
+  session: 'Start a new conversation to ask again.',
+}

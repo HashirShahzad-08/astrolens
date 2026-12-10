@@ -36,9 +36,21 @@ try:
 
     NETWORK_ERRORS = (httpx.HTTPError, httpx2.HTTPError)
     TIMEOUT_ERRORS = (httpx.TimeoutException, httpx2.TimeoutException)
+    _HTTP_LIBRARIES = (httpx, httpx2)
 except ImportError:  # httpx2 not installed: the SDK uses plain httpx
     NETWORK_ERRORS = (httpx.HTTPError,)
     TIMEOUT_ERRORS = (httpx.TimeoutException,)
+    _HTTP_LIBRARIES = (httpx,)
+
+# The connection broke (server closed it, could not connect, reading/writing failed).
+# These are often one-off network hiccups, so they are retried ONCE (see generate()).
+# Timeouts are NOT in this list: a slow Gemini is not retried (it would only be slow again).
+CONNECTION_ERRORS = tuple(
+    getattr(library, name)
+    for library in _HTTP_LIBRARIES
+    for name in ("RemoteProtocolError", "ConnectError", "ReadError", "WriteError")
+)
+CONNECTION_RETRY_WAIT_SECONDS = 2
 
 # Without a time limit, one stuck Gemini call could make a request hang forever.
 # Set GEMINI_TIMEOUT_SECONDS in backend/.env to change it (default 90 seconds).
@@ -261,6 +273,7 @@ def generate(contents, config, user_key: str | None = None, counter: CallCounter
 
     retries_left = MAX_RETRIES
     fallback_used = False
+    connection_retry_used = False  # a dropped connection is retried once per generate() call
 
     while True:
         if counter:
@@ -279,6 +292,17 @@ def generate(contents, config, user_key: str | None = None, counter: CallCounter
             raise GeminiError(
                 f"Gemini did not answer within {timeout_seconds()} seconds "
                 f"({type(error).__name__}, {model}). Please try again in a minute."
+            ) from None
+        except CONNECTION_ERRORS as error:
+            # The connection dropped: wait 2 s and try ONCE more. The retry is a real request,
+            # so it is counted like any other (per-question maximum and daily budget).
+            if not connection_retry_used:
+                connection_retry_used = True
+                time.sleep(CONNECTION_RETRY_WAIT_SECONDS)
+                continue
+            raise GeminiError(
+                f"Gemini's connection dropped twice ({type(error).__name__}, {model}). "
+                "Please try again in a minute."
             ) from None
         except NETWORK_ERRORS as error:
             raise GeminiError(

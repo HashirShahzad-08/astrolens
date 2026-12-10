@@ -588,8 +588,9 @@ _tool_pool = ThreadPoolExecutor(max_workers=MAX_TOOL_CALLS)
 
 class _AgentRun:
     def __init__(self, session: Session, question: str, user_key: str | None,
-                 max_gemini_calls: int, max_tool_calls: int):
+                 max_gemini_calls: int, max_tool_calls: int, on_event=None):
         self.session, self.question, self.user_key = session, question, user_key
+        self.on_event = on_event  # optional: called with (kind, data) as things happen (live stream)
         self.max_tool_calls = max_tool_calls
         self.counter = CallCounter(max_gemini_calls)  # counts EVERY Gemini request of this run
         self.steps: list[dict] = []
@@ -600,11 +601,23 @@ class _AgentRun:
         self.earlier_turns = list(session.turns)  # the conversation so far (for follow-ups)
         self.earlier_records = dict(session.records)
 
+    # ---------- live events (used by POST /api/agent/stream) ----------
+
+    def emit(self, kind: str, data: dict) -> None:
+        """Tell the listener (if any) what just happened. A listener problem never breaks the run."""
+        if self.on_event is None:
+            return
+        try:
+            self.on_event(kind, copy.deepcopy(data))
+        except Exception:
+            pass
+
     # ---------- Gemini ----------
 
     def ask_gemini(self, contents, config):
         purpose = "report" if config is REPORT_CONFIG else "research"
         self.stage = f"Gemini call {self.counter.used + 1} ({purpose})"
+        self.emit("status", {"stage": self.stage, "purpose": purpose, "gemini_call": self.counter.used + 1})
         response, self.model = generate(contents, config, user_key=self.user_key, counter=self.counter)
         return response
 
@@ -657,6 +670,9 @@ class _AgentRun:
             if allowed:
                 self.tool_calls_used += 1
             planned.append((self.session.new_call_id(), call, allowed))
+        for call_id, call, allowed in planned:
+            if allowed:
+                self.emit("step_started", {"id": call_id, "tool": call.name, "arguments": dict(call.args or {})})
 
         jobs = {
             call_id: _tool_pool.submit(execute_tool_call, call.name, dict(call.args or {}))
@@ -683,6 +699,7 @@ class _AgentRun:
                 "error": outcome["error"],
                 "requested_in_gemini_call": gemini_request,
             })
+            self.emit("step", {**self.steps[-1], "ok": not outcome["error"]})
             if not outcome["error"]:
                 self.session.records[call_id] = {
                     "tool": call.name,
@@ -770,8 +787,14 @@ class _AgentRun:
 
 
 def run_agent(question: str, session_id: str | None = None, user_key: str | None = None,
-              max_gemini_calls: int = MAX_GEMINI_CALLS, max_tool_calls: int = MAX_TOOL_CALLS) -> dict:
+              max_gemini_calls: int = MAX_GEMINI_CALLS, max_tool_calls: int = MAX_TOOL_CALLS,
+              on_event=None) -> dict:
     """Answer one question (or a follow-up in an existing session). See the top of this file.
+
+    on_event (optional) is called as the run goes, for the live page:
+      ("start", {session_id, question}), ("status", {stage, ...}) before each Gemini call,
+      ("step_started", {id, tool, arguments}) and ("step", {...the finished step..., ok}).
+    The final result (or AgentStopped) is the same with or without it.
 
     Raises AgentInputError, SessionNotFoundError, SessionBusyError, or AgentStopped
     (Gemini stopped the run; it carries the steps and data gathered so far).
@@ -783,8 +806,10 @@ def run_agent(question: str, session_id: str | None = None, user_key: str | None
         raise AgentInputError(f"The question is too long (at most {MAX_QUESTION_LENGTH} characters).")
 
     session = sessions.start(session_id)
-    run = _AgentRun(session, question, user_key, max_gemini_calls, max_tool_calls)
+    run = _AgentRun(session, question, user_key, max_gemini_calls, max_tool_calls, on_event)
     turn = {"question": question, "asked_at": _now_iso()}
+    run.emit("start", {"session_id": session.id, "question": question,
+                       "follow_up": bool(run.earlier_turns)})
     try:
         research_note = run.research()
         report = run.write_report(research_note)

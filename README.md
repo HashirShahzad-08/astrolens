@@ -57,13 +57,14 @@ cd backend
 | `GET /api/images/search` | NASA images for `q` (only relevant ones), `limit` 1–20 | http://127.0.0.1:8000/api/images/search?q=Orion%20Nebula&limit=6 |
 | `POST /api/image/analyze` | Upload a JPG/PNG (max 8 MB, form field `file`, optional `object_name`). Gemini describes it, then SIMBAD facts and NASA images are added. AI interpretation and retrieved facts are kept in separate sections. | Use the "Try it out" button on http://127.0.0.1:8000/docs |
 | `POST /api/agent/run` | The AI Scientist. JSON body `{"question": "...", "session_id": "..."}` (`session_id` only for a follow-up). Returns `session_id`, `steps`, `report`, `retrieved_data`, `notes`, `gemini_calls_used`. See below. | Use "Try it out" on http://127.0.0.1:8000/docs |
+| `POST /api/agent/stream` | The same AI Scientist run, sent **live** as Server-Sent Events (used by the AI Scientist page). Events in order: `start` (session_id), `status` (which Gemini call), `step_started` and `step` (each tool call: id, tool, arguments, summary, duration, ok), then `report` (the same JSON as `/api/agent/run`) **or** `error` (message, status, steps so far), then `done`. Problems before the run starts (empty question, unknown session) are normal JSON errors (400/404/409). | — |
 | `GET /api/agent/session/{id}` | Everything in one session: each question, its steps and report, and all retrieved data. Sessions last 2 hours after their last question. | — |
 
 Missing values come back as `null`, never as a guess. Numbers keep the archive's full precision (no rounding). Planet results also include the mass provenance (`pl_bmassprov`, explained in plain words in `mass_basis`, e.g. "estimated from a mass-radius relation, not directly measured"), radius and mass uncertainties (`pl_radeerr1/2`, `pl_bmasseerr1/2`) and the host star's spectral type (`st_spectype`, often `null`).
 
 > Note: the Exoplanet Archive applies `SELECT TOP n` *before* `ORDER BY` (checked 10 Dec 2026), so a "top 5 sorted" query returns 5 arbitrary planets. AstroLens therefore never uses `TOP`: it fetches all matching rows and sorts them in Python. Every response includes a `source` object that says where the data came from and when it was fetched.
 
-**Bring your own Gemini key (optional):** `POST /api/image/analyze` and `POST /api/agent/run` accept your own Gemini API key in the `X-Gemini-Key` request header. If you leave it out, the server's `GEMINI_API_KEY` from `backend/.env` is used. Keys are never stored, logged or sent back in responses. Calls made with your own key do not count towards `GEMINI_DAILY_BUDGET`.
+**Bring your own Gemini key (optional):** `POST /api/image/analyze`, `POST /api/agent/run` and `POST /api/agent/stream` accept your own Gemini API key in the `X-Gemini-Key` request header. If you leave it out, the server's `GEMINI_API_KEY` from `backend/.env` is used. Keys are never stored, logged or sent back in responses. Calls made with your own key do not count towards `GEMINI_DAILY_BUDGET`.
 
 **Saving Gemini calls:** the same image (with the same object name) is analysed only once; repeats return the saved result marked `"cached": true` with the original analysis time.
 
@@ -91,6 +92,29 @@ All data is real. If a source fails, the app says so and does not invent data.
 - **SIMBAD** (CDS astronomical object database): the main server (simbad.cds.unistra.fr) was **down on 7 Dec 2026**, so the app falls back to the official **Harvard mirror** (https://simbad.cfa.harvard.edu/simbad/sim-tap/sync). The mirror's data is from **14 Oct 2026**.
 - **APOD** (Astronomy Picture of the Day): the new feed at https://science.nasa.gov/wp-json/wp/v2/apod-basic. It needs no key and is more reliable than the old api.nasa.gov endpoint.
 
+## Run the AI Scientist page
+
+1. Start the backend (above), with `GEMINI_API_KEY` and `GEMINI_MODEL` in `backend/.env`.
+2. In a second terminal:
+   ```powershell
+   cd frontend
+   npm run dev
+   ```
+3. Open http://localhost:5173/ai-scientist and ask a question (or type one on Home: it opens this page and runs it).
+   Each question uses about 3–5 Gemini calls (at most 8). The page shows how many calls the server key has left today.
+   Under **Settings** you can paste your own free Gemini key (https://aistudio.google.com/apikey): it stays in that
+   browser tab only (sessionStorage) and is sent to our backend in the `X-Gemini-Key` header.
+
+**Try the page without Gemini (FAKE DATA, UI test only):** `backend/tests/fake_agent_server.py` is a pretend backend
+that sends made-up events labelled "FAKE" on port 8001. It is never imported by the app.
+```powershell
+backend\.venv\Scripts\python.exe backend\tests\fake_agent_server.py
+# second terminal:
+cd frontend; $env:VITE_API_BASE_URL = "http://127.0.0.1:8001"; npm run dev
+```
+Questions containing "timeout" or "limit" show those error screens. Stop it with Ctrl+C, and close that terminal
+(or remove `$env:VITE_API_BASE_URL`) before using the real backend again.
+
 ## Testing
 
 Test scripts are in `backend/tests/`. Run them from the project root, for example:
@@ -102,7 +126,7 @@ backend\.venv\Scripts\python.exe backend\tests\test_gemini_offline.py
 - The Gemini free tier allows only **about 20 requests per day per model**, so tests that call Gemini are **skipped** unless you switch them on with `$env:RUN_LIVE_GEMINI = "1"`.
 - Each live Gemini test makes **at most one** Gemini call, except `test_agent_live.py` (up to 8).
 - `test_gemini_offline.py` checks the retry rules, the daily budget and the image cache with a clearly labelled fake Gemini client, so it uses no Gemini calls at all.
-- `test_agent_offline.py` checks the agent loop, the 6-tool-call limit, unknown tools, the evidence and link rules, budget stops and follow-up sessions. It uses a fake Gemini client and test fixtures instead of the network, so it needs no internet and no Gemini calls.
+- `test_agent_offline.py` checks the agent loop, the 6-tool-call limit, unknown tools, the evidence and link rules, budget stops, follow-up sessions, timeouts and the live stream (event order and error events). It uses a fake Gemini client and test fixtures instead of the network, so it needs no internet and no Gemini calls.
 - `test_agent_live.py` asks the real agent one question (real Gemini and real NASA data). It uses **up to 8 Gemini calls**, so it only runs with `$env:RUN_LIVE_GEMINI = "1"`.
 
 ## ⚠️ Never commit `backend/.env`

@@ -1,14 +1,11 @@
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { EXAMPLE_QUESTIONS } from '../../lib/exampleQuestions.js'
 import { OutlineButton } from '../ui/OutlineButton.jsx'
 
-// Three short example chips. The label is short; clicking puts the full question in the box.
-// They match tools the backend really has (exoplanet search, SIMBAD lookup, planet comparison).
-const EXAMPLES = [
-  { label: 'Earth-sized exoplanets', question: 'Which known exoplanets are closest to Earth in size?' },
-  { label: 'What is M31?', question: 'What kind of object is M31, and how far away is it?' },
-  { label: 'Compare TRAPPIST-1', question: 'How do the TRAPPIST-1 planets compare with each other?' },
-]
+// Three short example chips (shared with the AI Scientist page).
+// The label is short; clicking puts the full question in the box.
+const EXAMPLES = EXAMPLE_QUESTIONS
 
 // The research question input. Submitting opens the AI Scientist page with the question (?q=...).
 export function ResearchQuestionBox({ className }) {
