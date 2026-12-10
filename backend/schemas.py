@@ -178,8 +178,74 @@ def _remove_unknown_urls(text: str, allowed: set[str], notes: list[str]) -> str:
     return URL_PATTERN.sub(replace, text)
 
 
+# Spectral-type words. Letter classes are matched case-sensitively ("M dwarf", "G-type", "K2 V"),
+# so ordinary words such as "a type of" are not caught.
+SPECTRAL_CLASS = re.compile(r"\b[OBAFGKM](?:\d(?:\.\d)?)?[\s-]?(?:dwarfs?|type|class|stars?|V)\b")
+SPECTRAL_WORDS = re.compile(r"\b(?:red|orange|yellow) dwarfs?\b|\bsun-like stars?\b", re.IGNORECASE)
+MEASURED_MASS = re.compile(r"\bmeasured\b", re.IGNORECASE)
+# Mass provenance values (pl_bmassprov) that are measurements; anything else is not.
+MEASURED_PROVENANCE = {"Mass", "Msini", "Msin(i)/sin(i)"}
+
+
+def _mentions_spectral_type(text: str) -> bool:
+    return bool(SPECTRAL_CLASS.search(text) or SPECTRAL_WORDS.search(text))
+
+
+def _mentioned(text: str, planets: list[dict]) -> list[dict]:
+    """The planets (or host stars) named in the text."""
+    lower = text.lower()
+    return [p for p in planets if p.get("pl_name", "").lower() in lower or (p.get("hostname") or "\0").lower() in lower]
+
+
+def _spectral_type_supported(text: str, planets: list[dict]) -> bool:
+    """True if a spectral type was retrieved (st_spectype not null) for a star the text is about."""
+    about = _mentioned(text, planets) or planets
+    return any(p.get("st_spectype") for p in about)
+
+
+def _fix_mass_wording(text: str, planets: list[dict], notes: list[str], where: str) -> str:
+    """If the text calls a mass "measured" but the data says it was estimated (or does not say
+    how it was obtained), add the correct wording from the data's provenance."""
+    if not (MEASURED_MASS.search(text) and "mass" in text.lower()):
+        return text
+    for planet in _mentioned(text, planets) or planets:
+        if planet.get("pl_bmasse") is None or planet.get("pl_bmassprov") in MEASURED_PROVENANCE:
+            continue
+        basis = planet.get("mass_basis") or "mass value (method not stated in the retrieved data)"
+        if basis.lower() in text.lower():
+            continue  # already says it correctly
+        text = f"{text.rstrip()} (Correction from the retrieved data: the mass of {planet['pl_name']} is {basis}.)"
+        notes.append(f"{where}: called a mass 'measured', but for {planet['pl_name']} the archive gives "
+                     f"'{planet.get('pl_bmassprov') or 'no provenance'}'; the correct wording was added.")
+    return text
+
+
+def _sentences(text: str) -> list[str]:
+    return [part for part in re.split(r"(?<=[.!?])\s+", text.strip()) if part]
+
+
+def _label_unsupported_spectral(text: str, planets: list[dict], notes: list[str], where: str) -> str:
+    """Summary / comparison notes: a sentence stating a spectral type with no retrieved
+    st_spectype behind it is labelled "Interpretation:"."""
+    fixed = []
+    # A sentence that names no planet ("Its star is...") is about the planets named elsewhere in the text.
+    context = _mentioned(text, planets) or planets
+    for sentence in _sentences(text):
+        about = _mentioned(sentence, planets) or context
+        if (_mentions_spectral_type(sentence) and not any(p.get("st_spectype") for p in about)
+                and not sentence.lower().startswith("interpretation:")):
+            sentence = f"Interpretation: {sentence}"
+            notes.append(f"{where}: a spectral type was stated without a retrieved st_spectype, "
+                         "so the sentence is labelled as interpretation.")
+        fixed.append(sentence)
+    return " ".join(fixed)
+
+
 def apply_report_rules(
-    report: AgentReport, valid_evidence_ids: set[str], allowed_urls: set[str]
+    report: AgentReport,
+    valid_evidence_ids: set[str],
+    allowed_urls: set[str],
+    planets_by_call: dict[str, list[dict]] | None = None,
 ) -> tuple[AgentReport, list[str]]:
     """Check Gemini's report IN CODE. Works on a copy; returns (fixed report, notes about changes).
 
@@ -187,6 +253,11 @@ def apply_report_rules(
     2. Links: any URL that does not appear in a tool result is removed (and noted).
     3. Evidence: ids that do not belong to a successful tool call of this session are dropped.
        A "retrieved" finding left with no valid evidence becomes an "interpretation" (and is noted).
+    4. Mass wording: "measured" for a mass whose provenance is an estimate (or unknown) gets
+       the correct wording from the data added (planets_by_call = planet rows per call id).
+    5. Spectral types: a "retrieved" finding naming a spectral type with no retrieved st_spectype
+       becomes an "interpretation"; in the summary and comparison notes the sentence is
+       labelled "Interpretation:".
     """
     report = report.model_copy(deep=True)
     notes: list[str] = []
@@ -195,10 +266,21 @@ def apply_report_rules(
     def clean(text: str) -> str:
         return _remove_unknown_urls(plain_text(text), allowed, notes)
 
+    planets_by_call = planets_by_call or {}
+    all_planets = [p for rows in planets_by_call.values() for p in rows]
+
     report.title = clean(report.title)
     report.summary = clean(report.summary)
+    report.summary = _fix_mass_wording(report.summary, all_planets, notes, "Summary")
+    report.summary = _label_unsupported_spectral(report.summary, all_planets, notes, "Summary")
     for field in ("comparison_notes", "missing_data", "limitations", "suggested_follow_ups"):
         setattr(report, field, [clean(item) for item in getattr(report, field) if item.strip()])
+    report.comparison_notes = [
+        _label_unsupported_spectral(
+            _fix_mass_wording(item, all_planets, notes, "Comparison note"), all_planets, notes, "Comparison note"
+        )
+        for item in report.comparison_notes
+    ]
 
     findings = []
     for number, finding in enumerate(report.findings, start=1):
@@ -218,6 +300,16 @@ def apply_report_rules(
             finding.kind = "interpretation"
             notes.append(
                 f"Finding {number} was marked 'retrieved' but has no valid tool call as evidence, "
+                "so it is shown as an interpretation instead."
+            )
+        evidence_planets = [p for call_id in valid for p in planets_by_call.get(call_id, [])]
+        finding.statement = _fix_mass_wording(finding.statement, evidence_planets or all_planets, notes,
+                                              f"Finding {number}")
+        if (finding.kind == "retrieved" and _mentions_spectral_type(finding.statement)
+                and not _spectral_type_supported(finding.statement, evidence_planets)):
+            finding.kind = "interpretation"
+            notes.append(
+                f"Finding {number} states a spectral type, but no st_spectype was retrieved for it, "
                 "so it is shown as an interpretation instead."
             )
         findings.append(finding)

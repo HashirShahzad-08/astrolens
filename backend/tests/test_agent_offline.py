@@ -63,18 +63,26 @@ def check(label: str, condition: bool, info: str = "") -> None:
 # TEST FIXTURES - fake data that stands in for the network, in THIS script only.
 # The planet names start with "TEST-FIXTURE" so they can never be mistaken for real data.
 # ======================================================================
-def fixture_planet(name, radius, period, mass=None):
+def fixture_planet(name, radius, period, mass=None, provenance=None, spectype=None, host="TEST-FIXTURE-STAR"):
     return {
-        "pl_name": name, "hostname": "TEST-FIXTURE-STAR", "pl_rade": radius, "pl_bmasse": mass,
+        "pl_name": name, "hostname": host, "pl_rade": radius, "pl_bmasse": mass,
         "pl_orbper": period, "pl_eqt": None, "pl_insol": None, "st_teff": None, "st_rad": None,
         "sy_dist": None, "disc_year": None, "discoverymethod": None, "ra": None, "dec": None,
+        "pl_bmassprov": provenance, "pl_radeerr1": 0.1, "pl_radeerr2": -0.1,
+        "pl_bmasseerr1": None, "pl_bmasseerr2": None, "st_spectype": spectype,
     }
 
 
+# Deliberately NOT in any sorted order: the tools must sort them themselves.
 FIXTURE_PLANETS = [
-    fixture_planet("TEST-FIXTURE-1 b", 0.95, 4.0, mass=0.9),
     fixture_planet("TEST-FIXTURE-2 c", 1.20, 9.5),
+    fixture_planet("TEST-FIXTURE-1 b", 0.95, 4.0, mass=0.9, provenance="Mass", spectype="M3 V", host="TEST-FIXTURE-M-STAR"),
     fixture_planet("TEST-FIXTURE-3 d", 0.80, 12.0),
+    # honesty-rule fixtures (section 9)
+    fixture_planet("TEST-FIXTURE-4 e", 1.05, 7.0, mass=0.972, provenance="M-R relationship"),
+    fixture_planet("TEST-FIXTURE-5 f", 0.95, 3.0, mass=0.972, provenance="M-R relationship"),
+    fixture_planet("TEST-FIXTURE-6 g", 1.0004, 5.0, mass=1.3, provenance=None),
+    fixture_planet("TEST-FIXTURE-7 h", 1.0005, 6.0, mass=1.3, provenance="Mass"),
 ]
 FIXTURE_ARCHIVE_URL = "https://exoplanetarchive.ipac.caltech.edu/TAP/sync?query=TEST-FIXTURE"
 archive_queries = []  # every ADQL query the REAL tool functions built
@@ -86,9 +94,13 @@ def fixture_run_query(adql):
     names = re.findall(r"'([^']*)'", adql)
     if "pl_name IN" in adql or "pl_name =" in adql:
         rows = [p for p in FIXTURE_PLANETS if p["pl_name"] in names]
-    else:
+    else:  # a search: apply the radius/period filters the REAL tool wrote into the query
         rows = FIXTURE_PLANETS
-    return copy.deepcopy(rows), FIXTURE_ARCHIVE_URL
+        for column, operator, number in re.findall(r"(pl_rade|pl_orbper) (<=|>=) ([\d.]+)", adql):
+            limit = float(number)
+            rows = [p for p in rows if p[column] is not None
+                    and (p[column] <= limit if operator == "<=" else p[column] >= limit)]
+    return copy.deepcopy(rows), FIXTURE_ARCHIVE_URL  # unsorted, like a server that ignores ORDER BY
 
 
 def fixture_simbad_query(url, adql, timeout):
@@ -208,7 +220,7 @@ client = TestClient(main.app)
 # ---------- 1. the loop runs the REAL tool functions and returns real results ----------
 print("REAL TOOL FUNCTIONS IN THE LOOP")
 fake = use_fake([
-    fake_tool_calls(("search_exoplanets", {"min_radius": 0.8, "max_radius": 1.25, "max_period": 15, "limit": 5})),
+    fake_tool_calls(("search_exoplanets", {"min_radius": 0.8, "max_radius": 1.25, "max_period": 15, "limit": 3})),
     fake_tool_calls(("compare_exoplanets", {"names": ["TEST-FIXTURE-1 b", "TEST-FIXTURE-2 c", "TEST-FIXTURE-3 d"]})),
     fake_text(),
     fake_report([
@@ -223,21 +235,26 @@ check("route answers 200 with the expected fields", response.status_code == 200 
 check("Gemini chose 2 tools -> 2 steps with ids call_1, call_2",
       [(s["id"], s["tool"]) for s in body["steps"]] == [("call_1", "search_exoplanets"), ("call_2", "compare_exoplanets")])
 check("the REAL search_exoplanets built the archive query from Gemini's arguments",
-      "TOP 5" in archive_queries[0] and "pl_rade <= 1.25" in archive_queries[0] and "pl_orbper <= 15.0" in archive_queries[0],
-      archive_queries[0][:90] + "...")
+      "pl_rade <= 1.25" in archive_queries[0] and "pl_orbper <= 15.0" in archive_queries[0]
+      and "ORDER BY pl_name ASC" in archive_queries[0], archive_queries[0][-80:])
+check("no TOP in the query (the archive applies TOP before ORDER BY)", "TOP" not in archive_queries[0])
 compared = body["retrieved_data"]["call_2"]["result"]
 check("the REAL compare_exoplanets did the ranking in Python",
       compared["ranking_by_earth_radius_closeness"][0] == "TEST-FIXTURE-1 b", str(compared["ranking_by_earth_radius_closeness"]))
 sent = function_responses(fake.requests[1])
 check("the real result was sent back to Gemini (with its call id)",
       sent and sent[0].response["call_id"] == "call_1" and len(sent[0].response["output"]["planets"]) == 3)
+check("search sorted ALL matches in Python, then kept `limit` (3 of 7)",
+      [p["pl_name"] for p in body["retrieved_data"]["call_1"]["result"]["planets"]]
+      == ["TEST-FIXTURE-1 b", "TEST-FIXTURE-2 c", "TEST-FIXTURE-3 d"]
+      and body["retrieved_data"]["call_1"]["result"]["total_matches"] == 7)
 check("retrieved_data keeps the source (name, url, retrieved_at)",
       body["retrieved_data"]["call_1"]["source"]["name"] == "NASA Exoplanet Archive"
       and body["retrieved_data"]["call_1"]["source"]["url"] == FIXTURE_ARCHIVE_URL
       and body["retrieved_data"]["call_1"]["source"]["retrieved_at"])
 step = body["steps"][0]
 check("each step records tool, arguments, summary, duration, error flag",
-      step["arguments"]["max_radius"] == 1.25 and "3 planets returned" in step["result_summary"]
+      step["arguments"]["max_radius"] == 1.25 and "3 of 7 matching planets returned" in step["result_summary"]
       and isinstance(step["duration_ms"], int) and step["error"] is False, step["result_summary"])
 check("report is structured, with the LaTeX cleaned up",
       body["report"]["findings"][0]["statement"] == "TEST-FIXTURE-1 b has a radius of 0.95 Earth radii.",
@@ -420,6 +437,107 @@ check("own key (X-Gemini-Key) works even when the server budget is 0", response.
 check("the key is never in the response", user_key not in response.text and FAKE_SERVER_KEY not in response.text
       and not any(k in response.text for k in REAL_KEYS))
 check("/api/status counts agent sessions", "agent_sessions" in client.get("/api/status").json())
+
+# ---------- 9. data honesty: sort_by, full precision, ties, provenance, spectral types ----------
+print("\nDATA HONESTY")
+archive_queries.clear()
+ranked = exoplanets.search_exoplanets(max_radius=1.5, limit=3, sort_by="closest_to_earth_radius")
+query = archive_queries[-1]
+check("sort_by closest: ORDER BY uses only fixed text and validated numbers",
+      "ORDER BY ABS(pl_rade - 1.0) ASC, pl_name ASC" in query and "pl_rade <= 1.5" in query
+      and "pl_rade IS NOT NULL" in query and "TOP" not in query, query[-75:])
+check("sort_by closest: true ranking over all matches (Python re-sorts the unsorted rows)",
+      [p["pl_name"] for p in ranked["planets"]] == ["TEST-FIXTURE-6 g", "TEST-FIXTURE-7 h", "TEST-FIXTURE-1 b"]
+      and ranked["total_matches"] == 7, str([p["pl_name"] for p in ranked["planets"]]))
+check("the result says the ranking is limited to the search limit", "the first 3 are returned" in ranked["sort_note"])
+shortest = exoplanets.search_exoplanets(limit=1, sort_by="shortest_period")
+largest = exoplanets.search_exoplanets(limit=1, sort_by="largest_radius")
+check("sort_by shortest_period and largest_radius",
+      shortest["planets"][0]["pl_name"] == "TEST-FIXTURE-5 f" and largest["planets"][0]["pl_name"] == "TEST-FIXTURE-2 c"
+      and "ORDER BY pl_orbper ASC" in archive_queries[-2] and "ORDER BY pl_rade DESC" in archive_queries[-1])
+sent_before = len(archive_queries)
+for bad in ["pl_rade; DROP TABLE pscomppars", "ABS(pl_rade - 1.0)", "random"]:
+    try:
+        exoplanets.search_exoplanets(sort_by=bad)
+        refused = False
+    except exoplanets.InvalidInputError:
+        refused = True
+    check(f"unknown sort_by {bad!r} is refused before any query", refused and len(archive_queries) == sent_before)
+_, problem = agent.check_arguments(agent.TOOLS["search_exoplanets"], {"max_radius": "1 OR 1=1"})
+check("a text 'number' never reaches the query (agent check)", problem is not None and "must be a number" in problem, problem)
+try:
+    exoplanets.search_exoplanets(max_radius="1 OR 1=1")
+    refused = False
+except exoplanets.InvalidInputError:
+    refused = True
+check("... and the tool itself refuses it too", refused and len(archive_queries) == sent_before)
+_, problem = agent.check_arguments(agent.TOOLS["search_exoplanets"], {"sort_by": "biggest"})
+check("Gemini's sort_by is checked against the declared options", problem is not None and "must be one of" in problem, problem)
+declared = agent.TOOLS["search_exoplanets"].parameters["properties"]["sort_by"]
+check("sort_by is declared to Gemini with all four options",
+      declared["enum"] == ["name", "closest_to_earth_radius", "shortest_period", "largest_radius"])
+
+compared = exoplanets.compare_exoplanets(["TEST-FIXTURE-4 e", "TEST-FIXTURE-5 f", "TEST-FIXTURE-6 g", "TEST-FIXTURE-7 h"])
+by_name = {p["pl_name"]: p for p in compared["planets"]}
+check("full precision: ratios are not rounded",
+      by_name["TEST-FIXTURE-6 g"]["comparison"]["radius_ratio_vs_smallest"] == 1.0004 / 0.95, 
+      str(by_name["TEST-FIXTURE-6 g"]["comparison"]["radius_ratio_vs_smallest"]))
+check("exact tie: 0.95 and 1.05 are both exactly 0.05 from 1 Earth radius -> same rank, listed in ties",
+      by_name["TEST-FIXTURE-4 e"]["comparison"]["rank_by_earth_radius_closeness"]
+      == by_name["TEST-FIXTURE-5 f"]["comparison"]["rank_by_earth_radius_closeness"] == 3
+      and compared["ties"] and sorted(compared["ties"][0]["planets"]) == ["TEST-FIXTURE-4 e", "TEST-FIXTURE-5 f"])
+check("no fake tie from rounding: 1.0004 and 1.0005 (equal at 3 decimals) keep ranks 1 and 2",
+      by_name["TEST-FIXTURE-6 g"]["comparison"]["rank_by_earth_radius_closeness"] == 1
+      and by_name["TEST-FIXTURE-7 h"]["comparison"]["rank_by_earth_radius_closeness"] == 2
+      and len(compared["ties"]) == 1)
+check("duplicate masses from a mass-radius estimate are flagged",
+      any("TEST-FIXTURE-4 e" in n and "estimated from a mass-radius relation" in n for n in compared["mass_notes"]),
+      compared["mass_notes"][0][:90] if compared["mass_notes"] else "")
+check("duplicate masses that are not estimates are not called estimates",
+      any("TEST-FIXTURE-6 g" in n and "estimated" not in n for n in compared["mass_notes"]))
+check("each planet carries its mass basis and uncertainties",
+      by_name["TEST-FIXTURE-4 e"]["mass_basis"] == "estimated from a mass-radius relation, not directly measured"
+      and by_name["TEST-FIXTURE-6 g"]["mass_basis"] == "mass value (method not stated in the retrieved data)"
+      and by_name["TEST-FIXTURE-7 h"]["mass_basis"] == "measured mass"
+      and by_name["TEST-FIXTURE-4 e"]["pl_radeerr1"] == 0.1)
+
+fake = use_fake([
+    fake_tool_calls(("compare_exoplanets", {"names": ["TEST-FIXTURE-4 e", "TEST-FIXTURE-6 g", "TEST-FIXTURE-7 h"]}),
+                    ("get_exoplanet_details", {"name": "TEST-FIXTURE-1 b"})),
+    fake_text(),
+    fake_report(
+        [
+            Finding(statement="TEST-FIXTURE-4 e has a measured mass of 0.972 Earth masses.", kind="retrieved", evidence=["call_1"]),
+            Finding(statement="TEST-FIXTURE-6 g has a measured mass of 1.3 Earth masses.", kind="retrieved", evidence=["call_1"]),
+            Finding(statement="TEST-FIXTURE-7 h has a measured mass of 1.3 Earth masses.", kind="retrieved", evidence=["call_1"]),
+            Finding(statement="TEST-FIXTURE-4 e orbits an M dwarf.", kind="retrieved", evidence=["call_1"]),
+            Finding(statement="TEST-FIXTURE-1 b orbits an M dwarf (spectral type M3 V).", kind="retrieved", evidence=["call_2"]),
+        ],
+        summary="TEST-FIXTURE-4 e is the closest match. Its star is a K dwarf.",
+        comparison_notes=["TEST-FIXTURE-1 b orbits an M3 V star."],
+    ),
+])
+result = agent.run_agent("Compare the fixture planets")
+f = result["report"]["findings"]
+check("'measured' for an M-R estimated mass gets the correct wording",
+      "estimated from a mass-radius relation, not directly measured" in f[0]["statement"], f[0]["statement"])
+check("'measured' with no provenance -> 'method not stated in the retrieved data'",
+      "method not stated in the retrieved data" in f[1]["statement"], f[1]["statement"])
+check("'measured' for a real measurement (provenance 'Mass') stays as written",
+      f[2]["statement"] == "TEST-FIXTURE-7 h has a measured mass of 1.3 Earth masses.")
+check("notes explain the mass-wording corrections", sum("called a mass 'measured'" in n for n in result["notes"]) == 2)
+check("spectral type without a retrieved st_spectype -> downgraded to interpretation", f[3]["kind"] == "interpretation")
+check("spectral type WITH a retrieved st_spectype stays retrieved", f[4]["kind"] == "retrieved")
+check("summary: unsupported spectral-type sentence labelled 'Interpretation:'",
+      result["report"]["summary"] == "TEST-FIXTURE-4 e is the closest match. Interpretation: Its star is a K dwarf.",
+      result["report"]["summary"])
+check("comparison note with a retrieved spectral type is left as is",
+      result["report"]["comparison_notes"] == ["TEST-FIXTURE-1 b orbits an M3 V star."])
+check("the system instruction contains the new honesty rules",
+      all(text in agent.SYSTEM_INSTRUCTION for text in
+          ("estimated from a mass-radius relation, not directly measured",
+           "method not stated in the retrieved data", "st_spectype", '"Interpretation:"',
+           'sort_by="closest_to_earth_radius"', "uncertainties")))
 
 print(f"\n{sum(results)}/{len(results)} checks passed")
 sys.exit(0 if all(results) else 1)

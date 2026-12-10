@@ -163,6 +163,9 @@ def exoplanets_search(
     min_eq_temp: float | None = None,
     host_star: str | None = None,
     limit: int = Query(25, ge=1, le=100),
+    sort_by: str = Query(
+        "name", description="name, closest_to_earth_radius, shortest_period or largest_radius"
+    ),
 ):
     return search_exoplanets(
         min_radius=min_radius,
@@ -173,6 +176,7 @@ def exoplanets_search(
         min_eq_temp=min_eq_temp,
         host_star=host_star,
         limit=limit,
+        sort_by=sort_by,
     )
 
 

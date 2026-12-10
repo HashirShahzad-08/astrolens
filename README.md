@@ -49,16 +49,18 @@ cd backend
 |---|---|---|
 | `GET /api/health` | Checks the server is running | http://127.0.0.1:8000/api/health |
 | `GET /api/status` | Gemini calls used today, the daily budget and calls left (never shows a key) | http://127.0.0.1:8000/api/status |
-| `GET /api/exoplanets/search` | Filters planets by `min_radius`, `max_radius` (Earth radii), `min_period`, `max_period` (days), `min_eq_temp`, `max_eq_temp` (K), `host_star`, `limit` (1–100) | http://127.0.0.1:8000/api/exoplanets/search?min_radius=0.8&max_radius=1.5&max_period=20 |
+| `GET /api/exoplanets/search` | Filters planets by `min_radius`, `max_radius` (Earth radii), `min_period`, `max_period` (days), `min_eq_temp`, `max_eq_temp` (K), `host_star`, `limit` (1–100), and orders them with `sort_by`: `name` (default), `closest_to_earth_radius`, `shortest_period` or `largest_radius`. All matching planets are sorted first, then the first `limit` are returned (`total_matches` says how many matched). | http://127.0.0.1:8000/api/exoplanets/search?max_radius=1.5&max_period=15&sort_by=closest_to_earth_radius&limit=5 |
 | `GET /api/exoplanets/{name}` | Details for one planet (exact name) | http://127.0.0.1:8000/api/exoplanets/TRAPPIST-1%20e |
-| `GET /api/exoplanets/compare` | Compares 2–10 planets: size ratio, period ratio, and rank by closeness to 1 Earth radius | http://127.0.0.1:8000/api/exoplanets/compare?names=TRAPPIST-1%20d,TRAPPIST-1%20e,TRAPPIST-1%20f |
+| `GET /api/exoplanets/compare` | Compares 2–10 planets: size ratio, period ratio, and rank by closeness to 1 Earth radius (exact ties share a rank and are listed in `ties`; equal masses that come from an estimate are flagged in `mass_notes`) | http://127.0.0.1:8000/api/exoplanets/compare?names=TRAPPIST-1%20d,TRAPPIST-1%20e,TRAPPIST-1%20f |
 | `GET /api/objects/{name}` | SIMBAD facts for a named object: type, RA/Dec, magnitudes and all published distances | http://127.0.0.1:8000/api/objects/M%2031 |
 | `GET /api/images/search` | NASA images for `q` (only relevant ones), `limit` 1–20 | http://127.0.0.1:8000/api/images/search?q=Orion%20Nebula&limit=6 |
 | `POST /api/image/analyze` | Upload a JPG/PNG (max 8 MB, form field `file`, optional `object_name`). Gemini describes it, then SIMBAD facts and NASA images are added. AI interpretation and retrieved facts are kept in separate sections. | Use the "Try it out" button on http://127.0.0.1:8000/docs |
 | `POST /api/agent/run` | The AI Scientist. JSON body `{"question": "...", "session_id": "..."}` (`session_id` only for a follow-up). Returns `session_id`, `steps`, `report`, `retrieved_data`, `notes`, `gemini_calls_used`. See below. | Use "Try it out" on http://127.0.0.1:8000/docs |
 | `GET /api/agent/session/{id}` | Everything in one session: each question, its steps and report, and all retrieved data. Sessions last 2 hours after their last question. | — |
 
-Missing values come back as `null`, never as a guess. Every response includes a `source` object that says where the data came from and when it was fetched.
+Missing values come back as `null`, never as a guess. Numbers keep the archive's full precision (no rounding). Planet results also include the mass provenance (`pl_bmassprov`, explained in plain words in `mass_basis`, e.g. "estimated from a mass-radius relation, not directly measured"), radius and mass uncertainties (`pl_radeerr1/2`, `pl_bmasseerr1/2`) and the host star's spectral type (`st_spectype`, often `null`).
+
+> Note: the Exoplanet Archive applies `SELECT TOP n` *before* `ORDER BY` (checked 10 Dec 2026), so a "top 5 sorted" query returns 5 arbitrary planets. AstroLens therefore never uses `TOP`: it fetches all matching rows and sorts them in Python. Every response includes a `source` object that says where the data came from and when it was fetched.
 
 **Bring your own Gemini key (optional):** `POST /api/image/analyze` and `POST /api/agent/run` accept your own Gemini API key in the `X-Gemini-Key` request header. If you leave it out, the server's `GEMINI_API_KEY` from `backend/.env` is used. Keys are never stored, logged or sent back in responses. Calls made with your own key do not count towards `GEMINI_DAILY_BUDGET`.
 
@@ -68,7 +70,9 @@ Missing values come back as `null`, never as a guess. Every response includes a 
 
 1. **Research.** Gemini gets your question and five research tools: `search_exoplanets`, `get_exoplanet_details`, `compare_exoplanets`, `search_nasa_images` and `get_astronomical_object_information` (SIMBAD). Gemini **chooses** which tools to call and with which arguments (real function calling; nothing is hardcoded). The backend runs each call with the real Python function and sends the real result back. This repeats until Gemini has enough data. Gemini never writes database queries; the tools are fixed functions with checked parameters.
 2. **Report.** One more Gemini call writes the report as structured JSON (`AgentReport` in `schemas.py`): title, summary, findings, comparison notes, missing data, limitations and follow-up questions. Each finding is either `retrieved` (with the tool call ids that back it, e.g. `call_2`) or `interpretation`.
-3. **Checks in code.** A `retrieved` finding without a valid tool call id becomes `interpretation`. A link that did not come from a tool result is removed. LaTeX is turned into plain words. Every change is listed in `notes`.
+3. **Checks in code.** A `retrieved` finding without a valid tool call id becomes `interpretation`. A link that did not come from a tool result is removed. LaTeX is turned into plain words. A mass called "measured" when the archive says it was estimated (or doesn't say) gets the correct wording added. A spectral type (e.g. "M dwarf") stated without a retrieved `st_spectype` is marked as interpretation. Every change is listed in `notes`.
+
+   Gemini is also told to: use "measured" only when the mass provenance supports it, show uncertainties when available, start every unsupported sentence in the summary and comparison notes with "Interpretation:", and use `sort_by="closest_to_earth_radius"` (saying the ranking is limited to the search limit) for "closest to Earth in size" questions.
 4. **Data.** The backend attaches `retrieved_data` itself: the actual tool results, grouped by call id, each with its source (name, URL, retrieved time). Gemini never writes these tables.
 
 Each step in `steps` shows the call id, tool, arguments, a one-line result summary, how long it took and whether it failed. Unknown tools or bad arguments become an error result for Gemini (never a crash, never made-up data).
