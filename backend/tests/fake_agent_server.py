@@ -13,23 +13,32 @@ Run it (from the astrolens folder):
 It listens on http://127.0.0.1:8001. Then start the frontend pointed at it (PowerShell):
     cd frontend; $env:VITE_API_BASE_URL = "http://127.0.0.1:8001"; npm run dev
 
-Pick a scenario with words in the question:
+AI Scientist (POST /api/agent/stream): pick a scenario with words in the question:
     (normal question)   -> 3 tool steps (one fails), then a report
     "timeout"           -> 1 step, then a Gemini timeout error (502)
     "limit"             -> the daily Gemini limit is reached at once (429)
+
+Image Investigation (POST /api/image/analyze): pick a scenario with words in the FILE NAME:
+    (normal name)       -> full result: AI interpretation (confidence capped), 2 SIMBAD lookups
+                           (one found on the "mirror", one not found), 4 NASA images
+    "unknown"           -> needs_user_input: Gemini asks for the name (send object_name to continue)
+    "timeout"           -> Gemini timeout (502)        "limit" -> daily limit (429)
+    not .jpg/.jpeg/.png -> unsupported_file (400)
+    The same file bytes + the same object name a second time -> "cached": true (like the real cache).
 """
 
 if __name__ != "__main__":
     raise ImportError("fake_agent_server.py is a UI test tool (FAKE DATA). Run it as a script; never import it.")
 
 import asyncio
+import hashlib
 import json
 import uuid
 
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, File, Form, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
 PORT = 8001
@@ -153,6 +162,125 @@ async def stream(body: Question):
         yield sse("done", {})
 
     return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+
+
+# ======================================================================
+# FAKE image analysis (same JSON shape as the real POST /api/image/analyze in main.py)
+# ======================================================================
+
+IMAGE_DELAY = 2.5  # seconds, so the progress panel can be seen
+fake_image_cache = {}  # sha256(bytes + name) -> time of the first fake analysis
+
+
+@app.get("/fake-thumb/{number}.svg")
+def fake_thumb(number: int):
+    """A grey square saying FAKE, used as the fake NASA thumbnails."""
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300">'
+        f'<rect width="300" height="300" fill="#{(20 + number * 9):02x}{(20 + number * 9):02x}{(24 + number * 9):02x}"/>'
+        '<text x="150" y="140" fill="#888" font-family="monospace" font-size="34" text-anchor="middle">FAKE</text>'
+        f'<text x="150" y="180" fill="#666" font-family="monospace" font-size="16" text-anchor="middle">thumbnail {number}</text>'
+        "</svg>"
+    )
+    return Response(svg, media_type="image/svg+xml")
+
+
+def fake_simbad_found(name: str) -> dict:
+    return {
+        "found": True, "name": "FAKE-OBJECT 1", "query_name": name,
+        "object_type": {"code": "G", "label": "FAKE: Galaxy"},
+        "ra_deg": 10.6847, "dec_deg": 41.2687,
+        "magnitudes": [
+            {"band": "B", "magnitude": 4.36, "error": 0.02, "reference": "FAKE-REF-1"},
+            {"band": "V", "magnitude": 3.44, "error": None, "reference": "FAKE-REF-2"},
+        ],
+        "distances": [
+            {"value": 761, "unit": "kpc", "plus_error": 11, "minus_error": -11, "method": None, "reference": "FAKE-REF-3"},
+            {"value": 0.77, "unit": "Mpc", "plus_error": None, "minus_error": None, "method": "FAKE-method-a", "reference": "FAKE-REF-4"},
+            {"value": 0.82, "unit": "Mpc", "plus_error": None, "minus_error": None, "method": "FAKE-method-b", "reference": "FAKE-REF-5"},
+        ],
+        "distance_count": 3, "warnings": [], "cached": False, "first_fetched_at": "2000-01-01T00:00:00+00:00",
+        "source": {
+            "name": "FAKE SIMBAD (UI test only)", "server": FAKE_URL, "is_mirror": True,
+            "url": FAKE_URL, "retrieved_at": "2000-01-01T00:00:00+00:00",
+            "data_note": "FAKE: data from a pretend mirror, to show how the mirror note looks.",
+            "servers_failed": [],
+        },
+    }
+
+
+@app.post("/api/image/analyze")
+async def fake_image_analyze(file: UploadFile = File(...), object_name: str | None = Form(None)):
+    filename = (file.filename or "").lower()
+    data = await file.read()
+    name = " ".join((object_name or "").split()) or None
+    if not filename.endswith((".jpg", ".jpeg", ".png")):
+        return JSONResponse(status_code=400, content={"error": "unsupported_file",
+                                                      "message": "FAKE: Only JPG, JPEG or PNG images are accepted."})
+    await asyncio.sleep(IMAGE_DELAY)
+    if "limit" in filename:
+        return JSONResponse(status_code=429, content={"error": "gemini_daily_limit",
+                                                      "message": "FAKE: Gemini's daily free limit has been reached."})
+    if "timeout" in filename:
+        return JSONResponse(status_code=502, content={"error": "gemini_unavailable",
+                                                      "message": "FAKE: Gemini did not answer within 90 seconds "
+                                                                 "(ReadTimeout). Please try again in a minute."})
+
+    key = hashlib.sha256(data + b"\0" + (name or "").lower().encode()).hexdigest()
+    cached = key in fake_image_cache
+    analysed_at = fake_image_cache.setdefault(key, "2000-01-01T00:00:00+00:00" if not cached else fake_image_cache[key])
+    unknown = "unknown" in filename and not name
+
+    candidates = [] if unknown else list(dict.fromkeys(([name] if name else []) + ["FAKE-OBJECT 1", "FAKE-NOT-IN-SIMBAD"]))
+    simbad = [] if unknown else [
+        fake_simbad_found(candidates[0]),
+        {"found": False, "error": "not_found", "query_name": "FAKE-NOT-IN-SIMBAD",
+         "message": "FAKE: SIMBAD has no object named 'FAKE-NOT-IN-SIMBAD'.", "servers_failed": []},
+    ]
+    notes = ["FAKE note: Gemini said 'high'; lowered to 'medium' because catalog IDs cannot be confirmed from an image."]
+    if cached:
+        notes.insert(0, f"FAKE: The AI interpretation is a saved result from an earlier analysis of this same image "
+                        f"(made at {analysed_at}). No new Gemini call was made.")
+    if unknown:
+        notes.append("FAKE: No candidate object name was found, so the user is asked for the name or image source.")
+    return {
+        "cached": cached,
+        "ai_interpretation": {
+            "visible_features": ["FAKE: bright oval core", "FAKE: dust lanes"],
+            "possible_categories": ["FAKE: spiral galaxy"],
+            "possible_object_names": candidates,
+            "confidence": "low" if unknown else "medium",
+            "search_clues": ["FAKE spiral galaxy"],
+            "limitations": ["FAKE: distance cannot be measured from one image."],
+            "needs_user_input": unknown,
+            "question_for_user": "FAKE: Do you know the object's name, or where the image comes from?" if unknown else None,
+            "confidence_from_gemini": "low" if unknown else "high",
+            "model": "FAKE-MODEL", "cached": cached, "analysed_at": analysed_at,
+        },
+        "retrieved_facts": {
+            "simbad": simbad,
+            "nasa_images": {
+                "query": candidates[0] if candidates else "FAKE spiral galaxy",
+                "images": [
+                    {"nasa_id": f"FAKE-{n}", "title": f"FAKE NASA image title {n}", "description": "FAKE",
+                     "date_created": f"200{n}-01-01T00:00:00Z",
+                     "image_url": f"http://127.0.0.1:{PORT}/fake-thumb/{n}.svg",
+                     "nasa_page_url": f"{FAKE_URL}/nasa-page-{n}"}
+                    for n in range(1, 5)
+                ],
+                "count": 4, "queries_tried": [candidates[0] if candidates else "FAKE spiral galaxy"],
+                "source": {"name": "FAKE NASA Image Library (UI test only)", "url": FAKE_URL,
+                           "retrieved_at": "2000-01-01T00:00:00+00:00"},
+            },
+        },
+        "notes": notes + ["FAKE: The uploaded image was analysed in memory and was not saved."],
+        "limitations": [
+            "FAKE: Retrieved NASA images are related search results, not verified to show the same object.",
+            "FAKE: The AI interpretation is based on how the image looks. It is not a measurement.",
+        ],
+        "input": {"filename": file.filename, "detected_type": "image/jpeg", "size_bytes": len(data),
+                  "object_name_from_user": name, "used_own_gemini_key": False},
+    }
 
 
 print("FAKE DATA, UI TEST ONLY: fake agent server on http://127.0.0.1:%d (Ctrl+C to stop)" % PORT)

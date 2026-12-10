@@ -170,3 +170,51 @@ export function compareExoplanets(names) {
 export function getExoplanetDetails(name) {
   return apiGet(`/api/exoplanets/${encodeURIComponent(name)}`, { timeoutMs: ARCHIVE_TIMEOUT_MS })
 }
+
+// ---------------------------------------------------------------------
+// Image Investigation: POST /api/image/analyze (1 Gemini Vision call per NEW image + name)
+// ---------------------------------------------------------------------
+
+// Gemini can take up to GEMINI_TIMEOUT_SECONDS (90 s), then SIMBAD + NASA images up to 45 s.
+const ANALYZE_TIMEOUT_MS = 180000
+
+/**
+ * Upload an image for analysis. Uses XMLHttpRequest (not fetch) because only it can report
+ * REAL upload progress: onUploadDone() is called when the browser has sent the whole file.
+ * userKey (optional) goes only in the X-Gemini-Key header, to our own backend.
+ * Resolves with the backend's JSON; rejects with an ApiError (code from the backend, or
+ * 'backend_offline' / 'backend_timeout').
+ */
+export function analyzeImage({ file, objectName, userKey, onUploadDone, signal }) {
+  return new Promise((resolve, reject) => {
+    const form = new FormData()
+    form.append('file', file)
+    if (objectName) form.append('object_name', objectName)
+
+    const request = new XMLHttpRequest()
+    request.open('POST', `${API_BASE_URL}/api/image/analyze`)
+    request.timeout = ANALYZE_TIMEOUT_MS
+    if (userKey) request.setRequestHeader('X-Gemini-Key', userKey)
+
+    request.upload.onload = () => onUploadDone?.()
+    request.onload = () => {
+      let data = null
+      try {
+        data = JSON.parse(request.responseText)
+      } catch {
+        // not JSON: handled below
+      }
+      if (request.status >= 200 && request.status < 300 && data) resolve(data)
+      else {
+        const message = data?.message || (typeof data?.detail === 'string' ? data.detail : null)
+        reject(new ApiError(data?.error || 'http_error', message || `Request failed (HTTP ${request.status})`, request.status, data))
+      }
+    }
+    request.onerror = () => reject(new ApiError('backend_offline', 'The AstroLens backend is not connected.'))
+    request.ontimeout = () => reject(new ApiError('backend_timeout', 'The backend did not answer within 3 minutes.'))
+    request.onabort = () => reject(new DOMException('Aborted', 'AbortError'))
+    signal?.addEventListener('abort', () => request.abort())
+
+    request.send(form)
+  })
+}

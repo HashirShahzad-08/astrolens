@@ -14,7 +14,7 @@ const BASE =
   'inline-flex items-center gap-1.5 px-2.5 py-1.5 font-mono text-[10px] font-medium uppercase leading-none tracking-[0.14em] whitespace-nowrap'
 
 export function RetrievedChip({ source, href, className }) {
-  const classes = cn(BASE, 'border border-fg/60 bg-white/[0.06] text-fg', className)
+  const classes = cn(BASE, 'max-w-full border border-fg/60 bg-white/[0.06] text-fg', className)
   const content = (
     <>
       <Database aria-hidden="true" className="size-3 shrink-0" strokeWidth={2} />
@@ -22,7 +22,9 @@ export function RetrievedChip({ source, href, className }) {
       <span aria-hidden="true" className="text-fg-faint">
         ·
       </span>
-      <span className="truncate normal-case tracking-normal">{source}</span>
+      <span className="min-w-0 truncate normal-case tracking-normal" title={source}>
+        {source}
+      </span>
     </>
   )
 

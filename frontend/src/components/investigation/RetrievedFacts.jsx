@@ -1,0 +1,255 @@
+import { CircleAlert, ExternalLink, History, Info } from 'lucide-react'
+import { formatNumber, formatRetrievedAt } from '../../lib/format.js'
+import { SourceLine, Value } from '../explorer/Values.jsx'
+import { UnavailableChip } from '../ui/Chips.jsx'
+
+// RETRIEVED FACTS: data fetched by the backend from SIMBAD and the NASA Image Library.
+// Nothing here is written by Gemini, and nothing is computed or picked by this page.
+export function RetrievedFacts({ facts }) {
+  const simbad = facts?.simbad ?? []
+  return (
+    <section aria-labelledby="facts-title" className="space-y-6">
+      <div>
+        <h2 id="facts-title" className="font-display text-2xl font-bold tracking-[0.04em] uppercase">
+          Retrieved facts
+        </h2>
+        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-fg-faint">
+          Fetched by the AstroLens backend from real databases. SIMBAD confirms what is known about a named object; it
+          does not confirm that your image shows that object.
+        </p>
+      </div>
+
+      {simbad.length === 0 ? (
+        <p className="border border-hairline bg-black/70 p-4 text-sm text-fg-muted">
+          SIMBAD was not searched: there was no object name to look up.
+        </p>
+      ) : (
+        <div className="grid items-start gap-6 xl:grid-cols-2">
+          {simbad.map((result) => (
+            <SimbadCard key={result.query_name} result={result} />
+          ))}
+        </div>
+      )}
+
+      <NasaImages images={facts?.nasa_images} />
+    </section>
+  )
+}
+
+function SimbadCard({ result }) {
+  if (!result.found) {
+    return (
+      <article className="border border-warn-400/40 bg-black/70 p-4 sm:p-6">
+        <p className="caps text-[11px] text-fg-faint">SIMBAD lookup</p>
+        <h3 className="mt-2 text-lg font-semibold">{result.query_name}</h3>
+        <p className="mt-3 flex gap-2 text-sm leading-relaxed text-warn-200">
+          <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warn-300" />
+          {result.message}
+        </p>
+      </article>
+    )
+  }
+
+  return (
+    <article className="border border-hairline bg-black/70 p-4 sm:p-6">
+      <SourceLine source={result.source} />
+      {result.cached && (
+        <p className="mt-2 inline-flex items-center gap-1.5 border border-hairline-strong px-2 py-1 font-mono text-[10.5px] tracking-[0.08em] text-fg-muted uppercase">
+          <History aria-hidden="true" className="size-3" />
+          Cached SIMBAD result · first fetched {formatRetrievedAt(result.first_fetched_at)}
+        </p>
+      )}
+
+      <p className="mt-5 caps text-[11px] text-fg-faint">SIMBAD object</p>
+      <h3 className="mt-2 font-display text-2xl font-bold tracking-[0.03em] uppercase">{result.name}</h3>
+      {result.query_name && result.query_name !== result.name && (
+        <p className="mt-1 text-xs text-fg-faint">searched as “{result.query_name}”</p>
+      )}
+
+      <dl className="mt-4 divide-y divide-hairline border-y border-hairline text-sm">
+        <Row label="Object type">
+          {result.object_type?.label ? (
+            <>
+              {result.object_type.label}
+              <span className="ml-2 font-mono text-[11px] text-fg-faint">(SIMBAD code: {result.object_type.code})</span>
+            </>
+          ) : (
+            <UnavailableChip />
+          )}
+        </Row>
+        <Row label="Right ascension (RA)">
+          <Value value={result.ra_deg} decimals={5} /> {result.ra_deg != null && <span className="text-fg-faint">degrees</span>}
+        </Row>
+        <Row label="Declination (Dec)">
+          <Value value={result.dec_deg} decimals={5} /> {result.dec_deg != null && <span className="text-fg-faint">degrees</span>}
+        </Row>
+      </dl>
+
+      {result.source?.data_note && (
+        <p className="mt-4 flex gap-2 border border-hairline-strong p-3 text-xs leading-relaxed text-fg-muted">
+          <Info aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+          {result.source.data_note}
+        </p>
+      )}
+
+      <h4 className="mt-6 caps text-[11px] text-fg-faint">Magnitudes (brightness; smaller = brighter)</h4>
+      {result.magnitudes?.length ? (
+        <SmallTable
+          head={['Band', 'Magnitude', 'Reference']}
+          rows={result.magnitudes.map((m) => [
+            m.band,
+            <>
+              <Value value={m.magnitude} />
+              {m.error != null && <span className="ml-1 font-mono text-[11px] text-fg-faint">± {formatNumber(m.error, 4)}</span>}
+            </>,
+            <Ref key="r" code={m.reference} />,
+          ])}
+        />
+      ) : (
+        <p className="mt-2">
+          <UnavailableChip label="No magnitudes in SIMBAD" />
+        </p>
+      )}
+
+      <h4 className="mt-6 caps text-[11px] text-fg-faint">
+        Distances · all {result.distance_count ?? result.distances?.length ?? 0} published values
+      </h4>
+      <p className="mt-1 text-xs leading-relaxed text-fg-faint">
+        Different studies measured different values. All are listed; AstroLens does not pick one.
+      </p>
+      {result.distances?.length ? (
+        <div className="max-h-80 overflow-y-auto">
+          <SmallTable
+            head={['Distance', 'Method', 'Reference']}
+            rows={result.distances.map((d) => [
+              <>
+                <Value value={d.value} decimals={4} /> <span className="text-fg-faint">{d.unit}</span>
+                {(d.plus_error != null || d.minus_error != null) && (
+                  <span className="ml-1 font-mono text-[11px] text-fg-faint">
+                    +{formatNumber(Math.abs(d.plus_error ?? 0), 4)} / -{formatNumber(Math.abs(d.minus_error ?? 0), 4)}
+                  </span>
+                )}
+              </>,
+              d.method ?? <span className="text-fg-faint">not given</span>,
+              <Ref key="r" code={d.reference} />,
+            ])}
+          />
+        </div>
+      ) : (
+        <p className="mt-2">
+          <UnavailableChip label="No distances in SIMBAD" />
+        </p>
+      )}
+
+      {result.warnings?.length > 0 && (
+        <ul className="mt-4 space-y-1.5">
+          {result.warnings.map((warning) => (
+            <li key={warning} className="flex gap-2 text-xs text-warn-200">
+              <CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-warn-300" />
+              {warning}
+            </li>
+          ))}
+        </ul>
+      )}
+    </article>
+  )
+}
+
+function Row({ label, children }) {
+  return (
+    <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3 py-2.5">
+      <dt className="text-fg-muted">{label}</dt>
+      <dd>{children}</dd>
+    </div>
+  )
+}
+
+function Ref({ code }) {
+  return code ? <span className="font-mono text-[11px] break-all text-fg-faint">{code}</span> : <span className="text-fg-faint">—</span>
+}
+
+function SmallTable({ head, rows }) {
+  return (
+    <table className="mt-2 w-full border-collapse text-left text-sm">
+      <thead>
+        <tr className="border-b border-hairline-strong">
+          {head.map((cell) => (
+            <th key={cell} scope="col" className="py-2 pr-3 font-mono text-[10.5px] font-normal text-fg-faint uppercase">
+              {cell}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-hairline">
+        {rows.map((row, index) => (
+          <tr key={index}>
+            {row.map((cell, column) => (
+              <td key={column} className="py-2 pr-3 align-top text-fg-muted">
+                {cell}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+function NasaImages({ images }) {
+  return (
+    <article className="border border-hairline bg-black/70 p-4 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h3 className="caps text-[11px] text-fg-muted">NASA Image and Video Library</h3>
+        {/* Permanent label: these are search results, never claimed to be the same object. */}
+        <span className="border border-warn-400/50 bg-warn-400/10 px-2.5 py-1.5 font-mono text-[10px] tracking-[0.1em] text-warn-300 uppercase">
+          Related search results, not verified to show the same object
+        </span>
+      </div>
+
+      {!images ? (
+        <p className="mt-4 text-sm text-fg-faint">NASA images were not searched: there was no name or search clue.</p>
+      ) : images.error ? (
+        <p className="mt-4 flex gap-2 text-sm text-warn-200">
+          <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warn-300" />
+          {images.message}
+        </p>
+      ) : (
+        <>
+          <SourceLine source={images.source} className="mt-4" />
+          {images.query && <p className="mt-2 text-xs text-fg-faint">Search used: “{images.query}”</p>}
+          {images.images?.length ? (
+            <ul className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+              {images.images.map((image) => (
+                <li key={image.nasa_id}>
+                  <a href={image.nasa_page_url} target="_blank" rel="noreferrer" className="group block">
+                    <div className="aspect-square overflow-hidden border border-hairline bg-ink-900">
+                      {image.image_url ? (
+                        <img
+                          src={image.image_url}
+                          alt={image.title}
+                          loading="lazy"
+                          className="size-full object-cover transition-transform duration-500 group-hover:scale-105"
+                        />
+                      ) : (
+                        <span className="flex size-full items-center justify-center">
+                          <UnavailableChip label="No preview" />
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-2 line-clamp-2 text-sm leading-snug text-fg group-hover:underline">{image.title}</p>
+                    <p className="mt-1 flex items-center gap-1 font-mono text-[10.5px] text-fg-faint">
+                      {image.date_created ? image.date_created.slice(0, 10) : 'date unavailable'}
+                      <ExternalLink aria-hidden="true" className="size-3" />
+                    </p>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-4 text-sm text-fg-faint">No relevant pictures were found.</p>
+          )}
+        </>
+      )}
+    </article>
+  )
+}

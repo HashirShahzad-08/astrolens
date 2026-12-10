@@ -4,7 +4,12 @@ import { ExternalLink, Eye, EyeOff } from 'lucide-react'
 // Settings: the user's OWN Gemini key (optional) and the server's "calls left today" counter.
 // The key lives only in this tab's sessionStorage (see lib/geminiKey.js). It is never shown
 // again after saving (only "saved"), never logged, and only sent in the X-Gemini-Key header.
-export function SettingsPanel({ userKey, onSaveKey, geminiStatus }) {
+export function SettingsPanel({
+  userKey,
+  onSaveKey,
+  geminiStatus,
+  usageNote = 'One question uses about 3 to 5 calls (at most 8).',
+}) {
   const [draft, setDraft] = useState('')
   const [show, setShow] = useState(false)
 
@@ -92,7 +97,7 @@ export function SettingsPanel({ userKey, onSaveKey, geminiStatus }) {
           <p className="mt-3 text-sm text-warn-300">Unavailable (backend not connected)</p>
         )}
         <p className="mt-2 text-xs leading-relaxed text-fg-faint">
-          For the server&apos;s own key. One question uses about 3 to 5 calls (at most 8).
+          For the server&apos;s own key. {usageNote}
           {userKey && ' You are using your own key, so this counter does not go down.'}
         </p>
       </div>
