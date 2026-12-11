@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Info } from 'lucide-react'
 import { cn } from '../../lib/cn.js'
+import { ErrorBoundary } from './ErrorBoundary.jsx'
 
 // One short credit line under an image or 3D model (a few words), plus a small (i) button.
 // The button opens a popover with the full text: title, credit, source and links.
@@ -9,7 +10,7 @@ import { cn } from '../../lib/cn.js'
 //   short    = the short visible line, e.g. "M51 · NASA/ESA/Hubble"
 //   label    = what the (i) button says to screen readers
 //   children = the full credit shown in the popover
-export function MediaCredit({ short, label = 'Show full credit', className, children }) {
+function MediaCreditBase({ short, label = 'Show full credit', className, children }) {
   const [open, setOpen] = useState(false)
   const wrapRef = useRef(null)
   const buttonRef = useRef(null)
@@ -87,5 +88,14 @@ export function CreditLink({ href, children }) {
     <a href={href} target="_blank" rel="noreferrer" className="text-fg underline decoration-hairline-strong underline-offset-4 hover:decoration-fg">
       {children}
     </a>
+  )
+}
+
+// Safety net: if this picture fails to draw, the rest of the page keeps working.
+export function MediaCredit(props) {
+  return (
+    <ErrorBoundary variant="media" fallback={<div className={props.className}>{props.short}</div>}>
+      <MediaCreditBase {...props} />
+    </ErrorBoundary>
   )
 }

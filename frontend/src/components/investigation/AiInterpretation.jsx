@@ -67,8 +67,8 @@ function ListBlock({ title, items, empty = 'None given.', hint, mono }) {
       {hint && <p className="mt-1 text-xs text-fg-faint">{hint}</p>}
       {items?.length ? (
         <ul className={cn('mt-2 space-y-1.5 text-sm leading-relaxed text-fg-muted', mono && 'font-mono text-[12.5px]')}>
-          {items.map((item) => (
-            <li key={item} className="flex gap-2">
+          {items.map((item, index) => (
+            <li key={`${index}-${item}`} className="flex gap-2 [overflow-wrap:anywhere]">
               <span aria-hidden="true" className="mt-2 size-1 shrink-0 bg-fg-faint" />
               {item}
             </li>
@@ -121,7 +121,7 @@ function NeedsInput({ question, previous, busy, onAnswer }) {
       }}
       className="box mt-5 p-4"
     >
-      <p className="flex gap-2 text-sm leading-relaxed text-fg">
+      <p className="flex gap-2 text-sm leading-relaxed text-fg [overflow-wrap:anywhere]">
         <CircleHelp aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
         {question || 'Do you know the object’s name, or where the image comes from?'}
       </p>

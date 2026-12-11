@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { usePlayWhenVisible } from '../../hooks/usePlayWhenVisible.js'
 import { SPACE_IMAGES, imageSrc } from '../../lib/spaceImages.js'
 import { cn } from '../../lib/cn.js'
+import { ErrorBoundary } from '../ui/ErrorBoundary.jsx'
 
 const MAP = SPACE_IMAGES.jupiterMap
 
@@ -19,7 +20,7 @@ const CANVAS_OVERFLOW = '-4.54%'
 // textureWidth = which map file to load (3600 px on large screens, 1920 on smaller ones)
 // onReady      = called once the first frame is drawn (the parent fades it in)
 // onFail       = called if WebGL or the map fails (the parent then shows the CSS planet)
-export function Planet3D({ className, textureWidth, onReady, onFail }) {
+function Planet3DBase({ className, textureWidth, onReady, onFail }) {
   const [ref, playing] = usePlayWhenVisible({ exclusive: true })
   const holderRef = useRef(null)
   const sceneRef = useRef(null) // { start, stop } once the scene is built
@@ -82,5 +83,14 @@ export function Planet3D({ className, textureWidth, onReady, onFail }) {
     >
       <div ref={holderRef} className="absolute" style={{ inset: CANVAS_OVERFLOW }} />
     </div>
+  )
+}
+
+// Safety net: if this picture fails to draw, the rest of the page keeps working.
+export function Planet3D(props) {
+  return (
+    <ErrorBoundary variant="media" fallback={null} onError={props.onFail}>
+      <Planet3DBase {...props} />
+    </ErrorBoundary>
   )
 }

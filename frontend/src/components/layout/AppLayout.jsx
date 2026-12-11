@@ -4,6 +4,7 @@ import { motion } from 'motion/react'
 import { useBackendHealth } from '../../hooks/useBackendHealth.js'
 import { CursorSparkles } from '../decor/CursorSparkles.jsx'
 import { SpaceBackground } from '../space/SpaceBackground.jsx'
+import { ErrorBoundary } from '../ui/ErrorBoundary.jsx'
 import { TopNav } from './TopNav.jsx'
 
 // The frame around every page: space background, top navigation, the page, cursor sparkles.
@@ -27,7 +28,9 @@ export function AppLayout() {
       </a>
 
       {/* 3D star field on larger screens, the still 2D star field elsewhere (see SpaceBackground.jsx) */}
-      <SpaceBackground />
+      <ErrorBoundary variant="media">
+        <SpaceBackground />
+      </ErrorBoundary>
       <TopNav health={health} />
 
       <main id="main-content">
@@ -39,11 +42,16 @@ export function AppLayout() {
           animate={{ opacity: 1 }}
           transition={{ duration: 0.45, ease: 'easeOut' }}
         >
-          <Outlet />
+          {/* Safety net: a drawing error on a page shows a message here; the navigation stays usable. */}
+          <ErrorBoundary resetKey={location.pathname}>
+            <Outlet />
+          </ErrorBoundary>
         </motion.div>
       </main>
 
-      <CursorSparkles />
+      <ErrorBoundary variant="media">
+        <CursorSparkles />
+      </ErrorBoundary>
     </div>
   )
 }

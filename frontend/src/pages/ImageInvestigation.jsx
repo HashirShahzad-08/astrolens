@@ -11,9 +11,11 @@ import { ProcessingStatus } from '../components/investigation/ProcessingStatus.j
 import { RetrievedFacts } from '../components/investigation/RetrievedFacts.jsx'
 import { UploadPanel } from '../components/investigation/UploadPanel.jsx'
 import { OutlineButton } from '../components/ui/OutlineButton.jsx'
+import { ErrorBoundary } from '../components/ui/ErrorBoundary.jsx'
 import { PageHeader } from '../components/ui/PageHeader.jsx'
 import { loadUserKey, saveUserKey } from '../lib/geminiKey.js'
 import { checkImageFile } from '../lib/imageUpload.js'
+import { cleanImageResult } from '../lib/imageResult.js'
 
 // Image Investigation: upload a sky photo -> POST /api/image/analyze.
 // The backend asks Gemini Vision once (or reuses its cached answer for the same image + name),
@@ -22,9 +24,10 @@ import { checkImageFile } from '../lib/imageUpload.js'
 // Which kind of problem it was (chooses the title and the advice shown).
 function errorKind(error) {
   const code = error?.code
+  const message = String(error?.message ?? '')
   if (['unsupported_file', 'not_an_image', 'empty_file', 'file_too_large'].includes(code)) return 'file'
   if (code === 'gemini_daily_limit' || code === 'gemini_budget_used_up') return 'limit'
-  if (code === 'backend_timeout' || (code === 'gemini_unavailable' && error.message.includes('did not answer within'))) return 'timeout'
+  if (code === 'backend_timeout' || (code === 'gemini_unavailable' && message.includes('did not answer within'))) return 'timeout'
   if (code === 'gemini_key_problem' || code === 'invalid_key_header') return 'key'
   if (code === 'backend_offline') return 'offline'
   return 'other'
@@ -96,16 +99,18 @@ export default function ImageInvestigation() {
         userKey,
         signal: controller.signal,
       })
-      setResult(data)
+      // Make the answer safe to draw (every list a list, every text a text), then keep a copy for the Report page.
+      const safe = cleanImageResult(data)
+      setResult(safe)
       // Keep a copy for the Report page: file name and object name only, never the image itself.
-      setSaved(saveImageReport({ fileName: file.name, objectName: name || null, response: data }))
+      setSaved(saveImageReport({ fileName: file.name, objectName: name || null, response: safe }))
       // On phones the result is below the upload area: bring it into view.
       if (window.matchMedia('(max-width: 1023px)').matches) {
         requestAnimationFrame(() => answerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
       }
     } catch (problem) {
-      if (problem.name === 'AbortError') return
-      setError({ kind: errorKind(problem), message: problem.message })
+      if (problem?.name === 'AbortError') return
+      setError({ kind: errorKind(problem), message: String(problem?.message ?? 'Unknown problem') })
     } finally {
       if (abortRef.current === controller) {
         abortRef.current = null
@@ -165,14 +170,21 @@ export default function ImageInvestigation() {
           <div ref={answerRef} className="scroll-mt-24 space-y-6">
             {error && <ErrorBox error={error} onOpenSettings={openSettings} />}
             {busy ? (
-              <ProcessingStatus previewUrl={previewUrl} />
+              <ErrorBoundary
+                variant="media"
+                fallback={<p className="panel p-4 text-sm text-fg-muted">Analysing… this can take up to about a minute.</p>}
+              >
+                <ProcessingStatus previewUrl={previewUrl} />
+              </ErrorBoundary>
             ) : ai ? (
-              <AiInterpretation
-                ai={ai}
-                objectNameFromUser={result.input?.object_name_from_user}
-                busy={busy}
-                onAnswer={answerQuestion}
-              />
+              <ErrorBoundary resetKey={result}>
+                <AiInterpretation
+                  ai={ai}
+                  objectNameFromUser={result.input?.object_name_from_user}
+                  busy={busy}
+                  onAnswer={answerQuestion}
+                />
+              </ErrorBoundary>
             ) : (
               // Empty state: the rotating galaxy and the illustration of how an investigation works.
               <div className="space-y-8">
@@ -187,11 +199,17 @@ export default function ImageInvestigation() {
 
         {result && !busy && (
           <div className="mt-16 space-y-12">
-            <SavedNotice saved={saved} />
+            {/* Each section has its own safety net: one failing section never takes the others down. */}
+            <ErrorBoundary resetKey={result}>
+              <SavedNotice saved={saved} />
+            </ErrorBoundary>
             <RetrievedFacts facts={result.retrieved_facts} />
-
-            <ImageNotes notes={result.notes} />
-            <ImageLimitations result={result} />
+            <ErrorBoundary resetKey={result}>
+              <ImageNotes notes={result.notes} />
+            </ErrorBoundary>
+            <ErrorBoundary resetKey={result}>
+              <ImageLimitations result={result} />
+            </ErrorBoundary>
           </div>
         )}
       </div>

@@ -2,6 +2,7 @@ import { CircleAlert, History, Info } from 'lucide-react'
 import { formatNumber, formatRetrievedAt } from '../../lib/format.js'
 import { SourceLine, Value } from '../explorer/Values.jsx'
 import { UnavailableChip } from '../ui/Chips.jsx'
+import { ErrorBoundary } from '../ui/ErrorBoundary.jsx'
 import { CreditLink, MediaCredit } from '../ui/MediaCredit.jsx'
 
 // RETRIEVED FACTS: data fetched by the backend from SIMBAD and the NASA Image Library.
@@ -28,12 +29,16 @@ export function RetrievedFacts({ facts, linksOnly = false }) {
       ) : (
         <div className="grid items-start gap-6 xl:grid-cols-2">
           {simbad.map((result) => (
-            <SimbadCard key={result.query_name} result={result} />
+            <ErrorBoundary key={result.query_name}>
+              <SimbadCard result={result} />
+            </ErrorBoundary>
           ))}
         </div>
       )}
 
-      <NasaImages images={facts?.nasa_images} linksOnly={linksOnly} />
+      <ErrorBoundary>
+        <NasaImages images={facts?.nasa_images} linksOnly={linksOnly} />
+      </ErrorBoundary>
     </section>
   )
 }
@@ -43,7 +48,7 @@ function SimbadCard({ result }) {
     return (
       <article className="notice-warn p-4 sm:p-6">
         <p className="caps text-[11px] text-fg-faint">SIMBAD lookup</p>
-        <h3 className="mt-2 text-lg font-semibold">{result.query_name}</h3>
+        <h3 className="mt-2 text-lg font-semibold [overflow-wrap:anywhere]">{result.query_name}</h3>
         <p className="mt-3 flex gap-2 text-sm leading-relaxed text-warn-200">
           <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warn-300" />
           {result.message}
@@ -63,7 +68,7 @@ function SimbadCard({ result }) {
       )}
 
       <p className="mt-5 caps text-[11px] text-fg-faint">SIMBAD object</p>
-      <h3 className="mt-2 font-display text-2xl font-bold tracking-[0.03em] uppercase">{result.name}</h3>
+      <h3 className="mt-2 font-display text-2xl font-bold tracking-[0.03em] [overflow-wrap:anywhere] uppercase">{result.name}</h3>
       {result.query_name && result.query_name !== result.name && (
         <p className="mt-1 text-xs text-fg-faint">searched as “{result.query_name}”</p>
       )}
@@ -145,8 +150,8 @@ function SimbadCard({ result }) {
 
       {result.warnings?.length > 0 && (
         <ul className="mt-4 space-y-1.5">
-          {result.warnings.map((warning) => (
-            <li key={warning} className="flex gap-2 text-xs text-warn-200">
+          {result.warnings.map((warning, index) => (
+            <li key={`${index}-${warning}`} className="flex gap-2 text-xs text-warn-200 [overflow-wrap:anywhere]">
               <CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-warn-300" />
               {warning}
             </li>
@@ -221,8 +226,8 @@ function NasaImages({ images, linksOnly }) {
           {images.query && <p className="mt-2 text-xs text-fg-faint">Search used: “{images.query}”</p>}
           {images.images?.length && linksOnly ? (
             <ul className="mt-4 space-y-2 text-sm">
-              {images.images.map((image) => (
-                <li key={image.nasa_id} className="leading-relaxed">
+              {images.images.map((image, index) => (
+                <li key={`${index}-${image.nasa_id}`} className="leading-relaxed">
                   <a
                     href={image.nasa_page_url}
                     target="_blank"
@@ -240,8 +245,8 @@ function NasaImages({ images, linksOnly }) {
             </ul>
           ) : images.images?.length ? (
             <ul className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-              {images.images.map((image) => (
-                <li key={image.nasa_id}>
+              {images.images.map((image, index) => (
+                <li key={`${index}-${image.nasa_id}`}>
                   <a href={image.nasa_page_url} target="_blank" rel="noreferrer" className="group block" aria-label={`${image.title} (NASA Images)`}>
                     <div className="aspect-square overflow-hidden rounded-soft border border-transparent bg-ink-900">
                       {image.image_url ? (

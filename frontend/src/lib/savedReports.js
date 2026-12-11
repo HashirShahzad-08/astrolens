@@ -15,6 +15,7 @@ import { loadUserKey } from './geminiKey.js'
 
 export const STORAGE_KEY = 'astrolens_reports'
 export const MAX_REPORTS = 10
+const SAVE_FAILED = { ok: false, dropped: 0, problem: 'blocked', id: null }
 
 /** All saved reports (newest first). Anything unreadable counts as "nothing saved". */
 export function loadReports() {
@@ -69,6 +70,14 @@ function newId() {
  * already saved is added to that entry as a new turn, and the entry moves to the top.
  */
 export function saveAiScientistReport({ question, followUp, response }) {
+  try {
+    return storeAiScientistReport({ question, followUp, response })
+  } catch {
+    return SAVE_FAILED // never throw into the page: the answer is still shown, only the saving failed
+  }
+}
+
+function storeAiScientistReport({ question, followUp, response }) {
   const now = new Date().toISOString()
   const clean = withoutUserKey(response)
   const turn = { question, follow_up: Boolean(followUp), asked_at: now, response: clean }
@@ -87,6 +96,14 @@ export function saveAiScientistReport({ question, followUp, response }) {
 
 /** Save an Image Investigation result (file name and object name only, never the image). */
 export function saveImageReport({ fileName, objectName, response }) {
+  try {
+    return storeImageReport({ fileName, objectName, response })
+  } catch {
+    return SAVE_FAILED // never throw into the page: the result is still shown, only the saving failed
+  }
+}
+
+function storeImageReport({ fileName, objectName, response }) {
   const now = new Date().toISOString()
   const entry = {
     id: newId(),

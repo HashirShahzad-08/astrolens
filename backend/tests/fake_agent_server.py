@@ -28,6 +28,8 @@ Image Investigation (POST /api/image/analyze): pick a scenario with words in the
     "timeout"           -> Gemini timeout (502)        "limit" -> daily limit (429)
     not .jpg/.jpeg/.png -> unsupported_file (400)
     The same file bytes + the same object name a second time -> "cached": true (like the real cache).
+    "realfull" / "realnull" / "realerr" / "realempty" -> FAKE responses in the REAL shape with odd edge cases
+                           (missing NASA dates, null SIMBAD parts, 160 distances...): see fixtures_real_shape.py
 """
 
 if __name__ != "__main__":
@@ -37,6 +39,7 @@ import asyncio
 import copy
 import hashlib
 import json
+import os
 import sys
 import uuid
 from pathlib import Path
@@ -228,7 +231,7 @@ async def stream(body: Question):
 # FAKE image analysis (same JSON shape as the real POST /api/image/analyze in main.py)
 # ======================================================================
 
-IMAGE_DELAY = 2.5  # seconds, so the progress panel can be seen
+IMAGE_DELAY = float(os.environ.get("FAKE_IMAGE_DELAY", "2.5"))  # seconds (set FAKE_IMAGE_DELAY to mimic the slow real backend)
 fake_image_cache = {}  # sha256(bytes + name) -> time of the first fake analysis
 
 
@@ -288,6 +291,11 @@ async def fake_image_analyze(file: UploadFile = File(...), object_name: str | No
 
     key = hashlib.sha256(data + b"\0" + (name or "").lower().encode()).hexdigest()
     cached = key in fake_image_cache
+    for case in ("realfull", "realnull", "realerr", "realempty"):
+        if case in filename:  # FAKE responses in the REAL shape (see fixtures_real_shape.py)
+            import fixtures_real_shape
+            fake_image_cache.setdefault(key, "2000-01-01T00:00:00+00:00")
+            return fixtures_real_shape.build(case, file.filename, len(data), name, cached)
     analysed_at = fake_image_cache.setdefault(key, "2000-01-01T00:00:00+00:00" if not cached else fake_image_cache[key])
     unknown = "unknown" in filename and not name
 

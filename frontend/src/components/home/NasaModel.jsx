@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMediaQuery } from '../../hooks/useMediaQuery.js'
 import { CreditLink, MediaCredit } from '../ui/MediaCredit.jsx'
+import { ErrorBoundary } from '../ui/ErrorBoundary.jsx'
 
 // A NASA 3D model turning slowly (drawn by modelScene.js), with its caption and credit.
 // Used on Home; the models and their settings are in nasaModels.js.
@@ -25,7 +26,7 @@ function hasWebGL() {
   }
 }
 
-export function NasaModel({ url, sizeMb, name, shortName, note, modelTitle, pageUrl, look }) {
+function NasaModelBase({ url, sizeMb, name, shortName, note, modelTitle, pageUrl, look }) {
   const boxRef = useRef(null)
   const holderRef = useRef(null)
   const phone = useMediaQuery('(max-width: 767px)')
@@ -119,5 +120,14 @@ export function NasaModel({ url, sizeMb, name, shortName, note, modelTitle, page
         </MediaCredit>
       </figcaption>
     </figure>
+  )
+}
+
+// Safety net: if this picture fails to draw, the rest of the page keeps working.
+export function NasaModel(props) {
+  return (
+    <ErrorBoundary variant="media" fallback={<p className="mx-auto max-w-xs py-10 text-center text-sm text-fg-muted">The 3D model cannot be shown. <a href={props.pageUrl} target="_blank" rel="noreferrer" className="text-fg underline underline-offset-4">View it on NASA Science</a></p>}>
+      <NasaModelBase {...props} />
+    </ErrorBoundary>
   )
 }

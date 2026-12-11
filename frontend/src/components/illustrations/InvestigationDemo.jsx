@@ -4,6 +4,7 @@ import { usePlayWhenVisible } from '../../hooks/usePlayWhenVisible.js'
 import { SPACE_IMAGES, imageSrc, imageSrcSet } from '../../lib/spaceImages.js'
 import { cn } from '../../lib/cn.js'
 import { IllustrationFrame } from '../ui/IllustrationFrame.jsx'
+import { ErrorBoundary } from '../ui/ErrorBoundary.jsx'
 
 const STEPS = ['Upload', 'Analyse', 'Look up', 'Result']
 const STEP_MS = 1500 // each step is lit for 1.5 s: 4 steps = 6 s
@@ -21,7 +22,7 @@ const EXAMPLE_PHOTO = SPACE_IMAGES.whirlpool
 // lit one fills up), then everything fades out and the loop starts again.
 // It only moves while on screen and the tab is visible; "reduce motion" shows it still,
 // with the first step lit.
-export function InvestigationDemo({ className }) {
+function InvestigationDemoBase({ className }) {
   const reduceMotion = useReducedMotion()
   const [ref, playing] = usePlayWhenVisible({ exclusive: true }) // only one illustration plays at a time
   const loop = useLoopStep(DURATIONS, playing && !reduceMotion)
@@ -88,5 +89,14 @@ export function InvestigationDemo({ className }) {
         </ol>
       </motion.div>
     </IllustrationFrame>
+  )
+}
+
+// Safety net: if this picture fails to draw, the rest of the page keeps working.
+export function InvestigationDemo(props) {
+  return (
+    <ErrorBoundary variant="media" fallback={null}>
+      <InvestigationDemoBase {...props} />
+    </ErrorBoundary>
   )
 }

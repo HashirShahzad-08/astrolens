@@ -3,6 +3,7 @@ import { usePlayWhenVisible } from '../../hooks/usePlayWhenVisible.js'
 import { SPACE_IMAGES, imageSrc, imageSrcSet } from '../../lib/spaceImages.js'
 import { cn } from '../../lib/cn.js'
 import { ImageCredit } from './ImageCredit.jsx'
+import { ErrorBoundary } from '../ui/ErrorBoundary.jsx'
 
 const GALAXY = SPACE_IMAGES.whirlpool
 
@@ -22,7 +23,7 @@ const EDGE_FADE = 'radial-gradient(circle closest-side, #000 50%, rgb(0 0 0 / 0.
 // first = true when it is at the top of the page (load at once), false lower down (lazy).
 // className = extra classes for the outer box.
 // discClassName = a different laptop size for the disc (Home uses a slightly bigger one).
-export function RotatingGalaxy({ first = false, credit = true, className, discClassName = 'lg:w-[min(100%,40rem,68svh)]' }) {
+function RotatingGalaxyBase({ first = false, credit = true, className, discClassName = 'lg:w-[min(100%,40rem,68svh)]' }) {
   const reduceMotion = useReducedMotion()
   const [ref, playing] = usePlayWhenVisible()
 
@@ -54,5 +55,14 @@ export function RotatingGalaxy({ first = false, credit = true, className, discCl
       </div>
       {credit && <ImageCredit image={GALAXY} className="mt-4 max-w-md text-center" />}
     </div>
+  )
+}
+
+// Safety net: if this picture fails to draw, the rest of the page keeps working.
+export function RotatingGalaxy(props) {
+  return (
+    <ErrorBoundary variant="media" fallback={null}>
+      <RotatingGalaxyBase {...props} />
+    </ErrorBoundary>
   )
 }

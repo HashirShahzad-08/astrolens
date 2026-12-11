@@ -10,8 +10,8 @@ export function ImageNotes({ notes }) {
       </h2>
       <p className="mt-2 text-xs text-fg-faint">Written by the AstroLens backend, not by Gemini.</p>
       <ul className="mt-4 space-y-2">
-        {notes.map((note) => (
-          <li key={note} className="flex gap-2 text-sm leading-relaxed text-fg-muted">
+        {notes.map((note, index) => (
+          <li key={`${index}-${note}`} className="flex gap-2 text-sm leading-relaxed text-fg-muted [overflow-wrap:anywhere]">
             <ShieldCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-fg-faint" />
             {note}
           </li>
@@ -31,8 +31,10 @@ export function ImageLimitations({ result }) {
       </h2>
       <p className="mt-1 text-xs text-fg-faint">What cannot be concluded from this image and these results.</p>
       <ul className="mt-4 list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-fg-muted marker:text-fg-faint">
-        {items.map((item) => (
-          <li key={item}>{item}</li>
+        {items.map((item, index) => (
+          <li key={`${index}-${item}`} className="[overflow-wrap:anywhere]">
+            {item}
+          </li>
         ))}
       </ul>
     </section>

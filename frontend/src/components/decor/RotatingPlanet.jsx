@@ -2,6 +2,7 @@ import { useReducedMotion } from 'motion/react'
 import { usePlayWhenVisible } from '../../hooks/usePlayWhenVisible.js'
 import { SPACE_IMAGES, imageSrc, imageSrcSet } from '../../lib/spaceImages.js'
 import { cn } from '../../lib/cn.js'
+import { ErrorBoundary } from '../ui/ErrorBoundary.jsx'
 
 const MAP = SPACE_IMAGES.jupiterMap
 
@@ -23,7 +24,7 @@ const DARK_EDGES = 'radial-gradient(circle closest-side, rgb(0 0 0 / 0) 58%, rgb
 //   - The map only moves while it is on screen and the tab is visible, and it stays
 //     still for people who turned on "reduce motion" in their system settings.
 // sizes = the browser hint for how wide the map is drawn (twice the planet's diameter).
-export function RotatingPlanet({ className, sizes }) {
+function RotatingPlanetBase({ className, sizes }) {
   const reduceMotion = useReducedMotion()
   const [ref, playing] = usePlayWhenVisible()
 
@@ -58,5 +59,14 @@ export function RotatingPlanet({ className, sizes }) {
       </div>
       <div aria-hidden="true" className="absolute inset-0" style={{ background: `${SUNLIGHT}, ${DARK_EDGES}` }} />
     </div>
+  )
+}
+
+// Safety net: if this picture fails to draw, the rest of the page keeps working.
+export function RotatingPlanet(props) {
+  return (
+    <ErrorBoundary variant="media" fallback={null}>
+      <RotatingPlanetBase {...props} />
+    </ErrorBoundary>
   )
 }
