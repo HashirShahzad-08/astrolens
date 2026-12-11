@@ -1,16 +1,12 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { EXAMPLE_QUESTIONS } from '../../lib/exampleQuestions.js'
-import { OutlineButton } from '../ui/OutlineButton.jsx'
+import { ArrowRight } from 'lucide-react'
 
-// Three short example chips (shared with the AI Scientist page).
-// The label is short; clicking puts the full question in the box.
-const EXAMPLES = EXAMPLE_QUESTIONS
-
-// The research question input. Submitting opens the AI Scientist page with the question (?q=...).
+// The research question input on Home. Submitting opens the AI Scientist page with the
+// question (?q=...). Soft, borderless look: a light translucent fill, rounded corners, and a
+// soft ring when focused with the keyboard.
 export function ResearchQuestionBox({ className }) {
   const [question, setQuestion] = useState('')
-  const inputRef = useRef(null)
   const navigate = useNavigate()
 
   function handleSubmit(event) {
@@ -18,11 +14,6 @@ export function ResearchQuestionBox({ className }) {
     const trimmed = question.trim()
     if (!trimmed) return
     navigate(`/ai-scientist?q=${encodeURIComponent(trimmed)}`)
-  }
-
-  function pickExample(text) {
-    setQuestion(text)
-    inputRef.current?.focus()
   }
 
   return (
@@ -33,32 +24,22 @@ export function ResearchQuestionBox({ className }) {
         </label>
         <input
           id="research-question"
-          ref={inputRef}
           type="text"
           value={question}
           onChange={(event) => setQuestion(event.target.value)}
           placeholder="Ask about a planet, star or galaxy"
           autoComplete="off"
-          className="h-12 w-full min-w-0 border border-hairline-strong bg-black/60 px-4 text-base sm:w-auto sm:flex-1 text-fg backdrop-blur-sm transition-colors placeholder:text-fg-faint hover:border-white/60 focus:border-fg focus:outline-none"
+          className="h-12 w-full min-w-0 rounded-xl bg-white/[0.06] px-4 text-base text-fg backdrop-blur-sm transition-[background-color,box-shadow] placeholder:text-fg-faint hover:bg-white/[0.09] focus:outline-none focus:ring-2 focus:ring-white/45 sm:w-auto sm:flex-1"
         />
-        <OutlineButton type="submit" disabled={!question.trim()}>
-          Investigate
-        </OutlineButton>
+        <button
+          type="submit"
+          disabled={!question.trim()}
+          className="caps inline-flex h-12 shrink-0 items-center justify-center gap-3 rounded-xl bg-fg px-6 text-ink-950 transition-[background-color,box-shadow,opacity] hover:bg-fg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60 focus-visible:ring-offset-2 focus-visible:ring-offset-black disabled:pointer-events-none disabled:opacity-40"
+        >
+          <span>Investigate</span>
+          <ArrowRight aria-hidden="true" className="size-4" strokeWidth={1.5} />
+        </button>
       </form>
-
-      <div className="mt-4 flex flex-wrap gap-2">
-        {EXAMPLES.map((example) => (
-          <button
-            key={example.label}
-            type="button"
-            onClick={() => pickExample(example.question)}
-            title={example.question}
-            className="caps border border-hairline-strong px-3 py-2 text-[10.5px] text-fg-muted transition-colors hover:border-fg hover:text-fg"
-          >
-            {example.label}
-          </button>
-        ))}
-      </div>
     </div>
   )
 }

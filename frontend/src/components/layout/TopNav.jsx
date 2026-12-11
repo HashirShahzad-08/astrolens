@@ -47,8 +47,9 @@ export function TopNav({ health }) {
             <Logo />
           </NavLink>
 
-          {/* Desktop links */}
-          <ul className="mx-auto hidden items-center gap-1 lg:flex">
+          {/* Desktop links. Centred in the free space, but the empty right padding (xl+) moves
+              them about 80 px to the left, clear of the Home planet and the status badge. */}
+          <ul className="mx-auto hidden items-center gap-1 lg:flex xl:pr-40">
             {NAV_ITEMS.map((item) => (
               <li key={item.to}>
                 <DesktopLink item={item} />

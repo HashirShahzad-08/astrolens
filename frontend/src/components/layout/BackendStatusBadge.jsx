@@ -1,13 +1,13 @@
 import { API_BASE_URL } from '../../api.js'
 import { cn } from '../../lib/cn.js'
 
-// Small outlined box showing whether the FastAPI backend answers /api/health.
+// Small soft, borderless pill showing whether the FastAPI backend answers /api/health.
 // "status" comes from the useBackendHealth() hook: 'checking' | 'connected' | 'offline'.
 // White = connected, amber = not connected (amber is only used for warnings).
 const LOOK = {
-  checking: { label: 'Checking backend', dot: 'bg-fg-faint', text: 'text-fg-muted', border: 'border-hairline-strong' },
-  connected: { label: 'Backend connected', dot: 'bg-fg', text: 'text-fg', border: 'border-hairline-strong' },
-  offline: { label: 'Backend offline', dot: 'bg-warn-400', text: 'text-warn-300', border: 'border-warn-400/50' },
+  checking: { label: 'Checking backend', dot: 'bg-fg-faint', text: 'text-fg-muted', fill: 'bg-white/[0.07]' },
+  connected: { label: 'Backend connected', dot: 'bg-fg', text: 'text-fg', fill: 'bg-white/[0.07]' },
+  offline: { label: 'Backend offline', dot: 'bg-warn-400', text: 'text-warn-300', fill: 'bg-warn-400/10' },
 }
 
 export function BackendStatusBadge({ status, compact = false, className }) {
@@ -18,8 +18,8 @@ export function BackendStatusBadge({ status, compact = false, className }) {
       role="status"
       title={`${look.label} (${API_BASE_URL})`}
       className={cn(
-        'inline-flex h-8 items-center gap-2 border px-2.5 font-mono text-[10px] tracking-[0.14em] uppercase',
-        look.border,
+        'inline-flex h-8 items-center gap-2 rounded-full px-3 font-mono text-[10px] tracking-[0.14em] uppercase backdrop-blur-sm',
+        look.fill,
         look.text,
         className,
       )}
