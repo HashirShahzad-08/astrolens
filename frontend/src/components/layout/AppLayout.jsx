@@ -3,10 +3,10 @@ import { Outlet, useLocation } from 'react-router-dom'
 import { motion } from 'motion/react'
 import { useBackendHealth } from '../../hooks/useBackendHealth.js'
 import { CursorSparkles } from '../decor/CursorSparkles.jsx'
-import { StarField } from '../decor/StarField.jsx'
+import { SpaceBackground } from '../space/SpaceBackground.jsx'
 import { TopNav } from './TopNav.jsx'
 
-// The frame around every page: star layer, top navigation, the page, cursor sparkles.
+// The frame around every page: space background, top navigation, the page, cursor sparkles.
 export function AppLayout() {
   const location = useLocation()
   const health = useBackendHealth() // one shared backend check for the whole app
@@ -26,7 +26,8 @@ export function AppLayout() {
         Skip to content
       </a>
 
-      <StarField />
+      {/* 3D star field on larger screens, the still 2D star field elsewhere (see SpaceBackground.jsx) */}
+      <SpaceBackground />
       <TopNav health={health} />
 
       <main id="main-content">
