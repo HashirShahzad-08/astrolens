@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { KeyRound, RotateCcw } from 'lucide-react'
-import { getGeminiStatus, streamAgent } from '../api.js'
+import { getGeminiStatus, runAgent, streamAgent } from '../api.js'
 import { ActivityTimeline } from '../components/scientist/ActivityTimeline.jsx'
 import { ResearchReport } from '../components/scientist/ResearchReport.jsx'
 import { SettingsPanel } from '../components/scientist/SettingsPanel.jsx'
@@ -83,7 +83,9 @@ export default function AIScientist() {
       const controller = new AbortController()
       abortRef.current = controller
 
+      let gotEvent = false // did the live stream deliver anything before it broke?
       function onEvent(name, data) {
+        gotEvent = true
         if (name === 'start') {
           setSessionId(data.session_id)
         } else if (name === 'status') {
@@ -125,8 +127,22 @@ export default function AIScientist() {
         }
       }
 
+      const sid = followUp ? sessionId : null
       try {
-        await streamAgent({ question: trimmed, sessionId: followUp ? sessionId : null, userKey, onEvent, signal: controller.signal })
+        try {
+          await streamAgent({ question: trimmed, sessionId: sid, userKey, onEvent, signal: controller.signal })
+        } catch (streamError) {
+          // The live stream could not start or broke before its first event (some hosts buffer or
+          // cut streams): retry ONCE with the normal request and show the finished report.
+          const streamBroke = streamError.code === 'connection_lost' || streamError.code === 'backend_offline'
+          if (gotEvent || !streamBroke) throw streamError
+          updateTurn(id, () => ({ stage: 'report (live steps unavailable)' }))
+          const result = await runAgent({ question: trimmed, sessionId: sid, userKey, signal: controller.signal })
+          onEvent('start', { session_id: result.session_id })
+          onEvent('report', result)
+          updateTurn(id, () => ({ liveStepsUnavailable: true }))
+          onEvent('done', {})
+        }
       } catch (error) {
         if (error.name === 'AbortError') return
         const kind = errorKind(error.code, error.message)
@@ -262,7 +278,7 @@ export default function AIScientist() {
               {userKey
                 ? 'Using your own Gemini key'
                 : geminiStatus
-                  ? `${geminiStatus.calls_left_today} Gemini calls left today`
+                  ? `${geminiStatus.approximate ? '~' : ''}${geminiStatus.calls_left_today} Gemini calls left today${geminiStatus.approximate ? ' (approx.)' : ''}`
                   : 'Gemini calls left today: unavailable'}
             </span>
             <button

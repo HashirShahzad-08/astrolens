@@ -550,8 +550,7 @@ class SessionStore:
                 session = self._sessions.get(session_id)
                 if session is None:
                     raise SessionNotFoundError(
-                        "This session does not exist or has expired (sessions last 2 hours). "
-                        "Ask without a session_id to start a new one."
+                        "This session expired. Please ask your question again."
                     )
                 if session.running:
                     raise SessionBusyError("This session is still answering the previous question.")

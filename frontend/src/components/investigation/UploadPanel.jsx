@@ -148,7 +148,7 @@ export function UploadPanel({
             {userKey
               ? 'Using your own Gemini key'
               : geminiStatus
-                ? `${geminiStatus.calls_left_today} Gemini calls left today`
+                ? `${geminiStatus.approximate ? '~' : ''}${geminiStatus.calls_left_today} Gemini calls left today${geminiStatus.approximate ? ' (approx.)' : ''}`
                 : 'Gemini calls left today: unavailable'}
           </span>
           <button

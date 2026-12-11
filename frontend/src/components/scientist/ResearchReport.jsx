@@ -62,6 +62,13 @@ export function ResearchReport({
           />
         )}
 
+        {turn.liveStepsUnavailable && (
+          <p className="mt-3 text-xs text-fg-muted">
+            Live steps were unavailable on this connection, so only the finished result is shown (the steps below are
+            still the real tool calls).
+          </p>
+        )}
+
         {turn.notes?.length > 0 && (
           <Collapsible title="Notes from the backend checks" count={turn.notes.length} defaultOpen={readOnly || undefined}>
             <p className="mb-3 text-xs leading-relaxed text-fg-faint">

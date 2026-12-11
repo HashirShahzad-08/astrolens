@@ -164,6 +164,32 @@ export async function streamAgent({ question, sessionId, userKey, onEvent, signa
   if (!finished) throw new ApiError('connection_lost', 'The connection to the backend was lost during the run.')
 }
 
+/**
+ * Fallback for when live streaming cannot start: the same question through POST /api/agent/run,
+ * which answers once with the finished result (no live steps). Throws ApiError like streamAgent.
+ */
+export async function runAgent({ question, sessionId, userKey, signal }) {
+  const headers = { 'Content-Type': 'application/json' }
+  if (userKey) headers['X-Gemini-Key'] = userKey
+  let response
+  try {
+    response = await fetch(`${API_BASE_URL}/api/agent/run`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ question, session_id: sessionId || null }),
+      signal,
+    })
+  } catch (error) {
+    if (error.name === 'AbortError') throw error
+    throw new ApiError('backend_offline', 'The AstroLens backend is not connected.')
+  }
+  const data = await response.json().catch(() => null)
+  if (!response.ok || !data) {
+    throw new ApiError(data?.error || 'http_error', data?.message || `Request failed (HTTP ${response.status})`, response.status, data)
+  }
+  return data
+}
+
 /** Today's Gemini budget for the server's own key: { calls_left_today, daily_budget, ... } or null. */
 export async function getGeminiStatus() {
   try {

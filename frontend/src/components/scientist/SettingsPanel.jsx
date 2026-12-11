@@ -90,8 +90,13 @@ export function SettingsPanel({
         <p className="caps text-[11px] text-fg-muted">Gemini calls left today</p>
         {geminiStatus ? (
           <p className="mt-3 font-mono text-3xl text-fg">
+            {geminiStatus.approximate ? '~' : ''}
             {geminiStatus.calls_left_today}
-            <span className="text-base text-fg-faint"> / {geminiStatus.daily_budget}</span>
+            <span className="text-base text-fg-faint">
+              {' '}
+              / {geminiStatus.daily_budget}
+              {geminiStatus.approximate ? ' (approx.)' : ''}
+            </span>
           </p>
         ) : (
           <p className="mt-3 text-sm text-warn-300">Unavailable (backend not connected)</p>

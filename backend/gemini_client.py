@@ -184,7 +184,16 @@ class DailyBudget:
                 "google_daily_limit_reached": self._google_limit_reached,
                 "counts_only": "calls made with the server's own key (not calls made with a user's key)",
                 "resets": "at midnight Pacific time (UTC-8), or when the server restarts",
+                # On serverless hosting (Vercel) every new function instance starts at 0,
+                # so the number above is only a best-effort guess.
+                "approximate": state_is_ephemeral(),
             }
+
+
+def state_is_ephemeral() -> bool:
+    """STATE_IS_EPHEMERAL=1 means: this host may start fresh instances at any time (e.g. Vercel),
+    so sessions, caches and counters can vanish between requests. Set it there; leave it empty locally."""
+    return os.environ.get("STATE_IS_EPHEMERAL", "").strip().lower() in ("1", "true", "yes")
 
 
 budget = DailyBudget()

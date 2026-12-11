@@ -44,6 +44,7 @@ from gemini_client import (
     budget,
     generate,
     server_key_configured,
+    state_is_ephemeral,
 )
 from rate_limit import RateLimitError, client_ip, limiter
 from schemas import ImageAnalysis, apply_rules
@@ -190,6 +191,7 @@ def status():
         "server_key_configured": server_key_configured(),
         "image_analysis_cache_entries": len(_analysis_cache),
         "agent_sessions": sessions.count(),
+        "state_is_ephemeral": state_is_ephemeral(),  # true = counts/sessions/caches are best-effort
     }
 
 

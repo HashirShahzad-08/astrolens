@@ -153,33 +153,39 @@ backend\.venv\Scripts\python.exe backend\tests\test_gemini_offline.py
 - `test_fact_checker.py` checks the Report Fact-Checker with labelled test fixtures: matching values, rounding tolerance, a planted wrong number, a number that belongs to a different planet, derived ratios and differences, ignored call ids, list numbers and years, and the fallback when the checker crashes. Section A7 uses sentences copied from a real run (labelled fixtures) to check that counts ("top 10"), uncertainties ("+0.05 / -0.05"), shared values and "20.35 days for <planet>" are verified, while wrong values, wrong counts and Earth's own values stay unverified. It also runs the agent with a fake Gemini client to check that `fact_check` reaches `/api/agent/run`, the live stream and follow-ups. No internet, no Gemini calls.
 - `test_agent_live.py` asks the real agent one question (real Gemini and real NASA data). It uses **up to 8 Gemini calls**, so it only runs with `$env:RUN_LIVE_GEMINI = "1"`.
 
-## Deploy for free (Hugging Face Space + Vercel)
+## Deploy for free on Vercel (two projects, no credit card)
 
-**Backend on a Hugging Face Docker Space (main route, no credit card).**
-1. Create a Space at huggingface.co/new-space: SDK **Docker**, blank template, public. Its address is `https://<your-username>-<space-name>.hf.space`.
-2. Build the clean upload folder: `python deploy/build_hf_space.py`. It creates `astrolens-hf-space` **next to** the repo (never committed), copies only what the API needs, leaves out `.env`, tests and caches, and fails if it finds a key.
-3. Push that folder to the Space with git (see "Push to the Space" below). The Space builds the Dockerfile and listens on port 7860.
-4. In the Space: **Settings > Variables and secrets**.
-   - **Secret:** `GEMINI_API_KEY`
-   - **Variables:** `GEMINI_MODEL`, `ALLOWED_ORIGINS` (your Vercel address, e.g. `https://astrolens.vercel.app`), `GEMINI_DAILY_BUDGET` = `15`, `GEMINI_TIMEOUT_SECONDS` = `90`, `SIMBAD_TIMEOUT_SECONDS` = `90`, `SIMBAD_TAP_URLS` = `https://simbad.cds.unistra.fr/simbad/sim-tap/sync,https://simbad.cfa.harvard.edu/simbad/sim-tap/sync`, `RATE_LIMIT_PROXY_HOPS` = `1`
-   - Optional: `RATE_LIMIT_PER_MINUTE` (6), `RATE_LIMIT_PER_HOUR` (40), `RATE_LIMIT_OWN_KEY_PER_MINUTE` (20), `RATE_LIMIT_OWN_KEY_PER_HOUR` (200).
-5. Free Spaces sleep when idle, so the first visit can take a while (the app says so and retries by itself).
+You make **two Vercel projects from the same GitHub repo**: the backend first, then the website.
 
-**Rate limit behind Hugging Face:** it puts several proxies in front of the app, so `RATE_LIMIT_PROXY_HOPS=1` may pick a proxy address instead of the visitor's. To check, call one rate-limited route from two different networks (e.g. Wi-Fi and phone data) until you get a 429: if the second network is blocked too, raise `RATE_LIMIT_PROXY_HOPS` by 1 (`2`, `3`...) and retry.
+### Project 1: the backend (FastAPI)
+1. On vercel.com choose **Add New > Project**, import this repo, and set **Root Directory** to `backend`. Vercel finds `main.py` (the `app` object) by itself and installs `requirements.txt`. `backend/vercel.json` sets the 300-second limit and leaves out the tests; `backend/.python-version` picks Python 3.12.
+2. Under **Environment Variables** add these (tick **Sensitive** for the key):
 
-**Push to the Space (PowerShell).** Git asks for a username and password: the password is a Hugging Face access token with **write** access that you paste yourself. Never put it in a file.
-```powershell
-cd ..\astrolens-hf-space
-git init -b main
-git add .
-git commit -m "AstroLens API"
-git remote add space https://huggingface.co/spaces/<your-username>/<space-name>
-git push --force space main
-```
+   | Name | Value |
+   |---|---|
+   | `GEMINI_API_KEY` | your Gemini key (**Sensitive**) |
+   | `GEMINI_MODEL` | the Gemini model name you use locally |
+   | `ALLOWED_ORIGINS` | leave empty for now, fill in at step 5 |
+   | `GEMINI_DAILY_BUDGET` | `15` |
+   | `GEMINI_TIMEOUT_SECONDS` | `90` |
+   | `SIMBAD_TIMEOUT_SECONDS` | `90` |
+   | `SIMBAD_TAP_URLS` | `https://simbad.cds.unistra.fr/simbad/sim-tap/sync,https://simbad.cfa.harvard.edu/simbad/sim-tap/sync` |
+   | `STATE_IS_EPHEMERAL` | `1` |
+   | `RATE_LIMIT_PROXY_HOPS` | `1` |
+   | optional | `RATE_LIMIT_PER_MINUTE` (6), `RATE_LIMIT_PER_HOUR` (40), `RATE_LIMIT_OWN_KEY_PER_MINUTE` (20), `RATE_LIMIT_OWN_KEY_PER_HOUR` (200) |
 
-**Backend on Render (optional, needs a credit card):** blueprint `render.yaml` (New > Blueprint). Set secrets `GEMINI_API_KEY`, `GEMINI_MODEL`, `ALLOWED_ORIGINS` (and optionally `NASA_API_KEY`); the rest is preset in the file. Start command: `uvicorn main:app --host 0.0.0.0 --port $PORT`.
+3. Click **Deploy**. Then open `https://<backend-project>.vercel.app/api/health`: it must show `{"status":"ok"}`.
 
-**Frontend on Vercel**: import the repo, set Root Directory to `frontend`, and set one variable: `VITE_API_URL` = your backend address (the `.hf.space` address, or Render's; no key, it is public). `frontend/vercel.json` handles page reloads and caching.
+### Project 2: the website (Vite)
+4. **Add New > Project**, import the same repo, set **Root Directory** to `frontend`, and add one variable: `VITE_API_URL` = the backend address from step 3 (no trailing slash, no key: it is public). Deploy.
+5. Go back to Project 1 > Settings > Environment Variables, set `ALLOWED_ORIGINS` to the website address (e.g. `https://astrolens.vercel.app`; several addresses are separated by commas), then **Redeploy** the backend.
+
+### What is different on Vercel
+- Vercel can start a **new copy of the backend at any time**, so things kept in memory can disappear: an AI Scientist session ("This session expired. Please ask your question again."), the image-result cache, the speed limit counter, and the "Gemini calls left" number. With `STATE_IS_EPHEMERAL=1` the number is shown as approximate ("~ ... (approx.)"). Nothing crashes; the app just starts fresh.
+- If live streaming of the AI Scientist steps does not work on a connection, the page retries once without streaming and shows the finished report with a small note.
+- The backend can still wake slowly after being idle; the website shows "Backend is waking up..." and retries by itself.
+
+**Optional: Render** (`render.yaml`) also works but asks for a credit card. Start command: `uvicorn main:app --host 0.0.0.0 --port $PORT`; set the same variables as above (without `STATE_IS_EPHEMERAL`).
 
 ## ⚠️ Never commit `backend/.env`
 
