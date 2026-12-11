@@ -6,14 +6,17 @@
 // How it works, in simple words:
 //   - A few thousand stars are spread through a deep box of space in front of the camera.
 //     They are ONE object (Points) drawn in ONE draw call by a tiny shader program.
+//   - Like the real sky, most stars are tiny, some are medium and a few are big and bright
+//     (with a soft glow). About one star in five twinkles gently; the shader works out the
+//     twinkle from the time, so JavaScript never touches the stars one by one.
 //   - The camera glides forward very slowly. Instead of moving thousands of stars every frame,
 //     the shader moves them all at once (one number, uTravel) and stars that pass the camera
 //     reappear far away, so the field never runs out.
 //   - Near stars move more than far ones when the camera shifts (real parallax). The mouse and
 //     scrolling shift the camera a little, smoothly.
-//   - Frames are drawn only when needed: up to 60 per second while the view is easing after a
-//     mouse move or scroll, 30 per second for the slow drift, and NONE while the tab is hidden
-//     or the canvas is off screen.
+//   - At most 30 frames per second while visible, and NONE while the tab is hidden or the
+//     canvas is off screen. (With "reduce motion" switched on, this file is not used at all:
+//     SpaceBackground shows the still 2D stars instead.)
 //   - destroy() frees the geometry, the shader and the renderer from the graphics card.
 // Decorative only: it shows no data.
 import {
@@ -27,33 +30,57 @@ import {
   WebGLRenderer,
 } from 'three'
 
-// ---- Settings (simple numbers, easy to tweak) ----
-const DEPTH = 140 // how deep the box of stars is (scene units)
-const SPREAD = 70 // how far the stars reach left/right and up/down
+// ======================= SETTINGS: change these to tune the sky =======================
+// Star sizes, in screen pixels for a star at middle distance (nearer stars look a bit
+// bigger, farther ones a bit smaller). Bigger numbers = bigger stars.
+const SMALL_STAR_SIZE = [0.9, 1.5] // [smallest, largest] for the many tiny stars
+const MEDIUM_STAR_SIZE = [1.8, 2.6]
+const LARGE_STAR_SIZE = [3.0, 4.2] // the few big ones; these also get a soft glow
+// How many stars of each kind (the rest, here 80%, are small).
+const MEDIUM_SHARE = 0.17 // 17% medium
+const LARGE_SHARE = 0.03 // 3% large
+// Overall brightness of all stars (0.5 = half as bright, 1 = normal).
+const STAR_BRIGHTNESS = 1
+// Twinkle: which share of each kind twinkles (about 18% of all stars with these numbers)...
+const TWINKLE_SHARE = { small: 0.15, medium: 0.25, large: 0.6 }
+// ...how strongly (0 = not at all, 1 = fades out completely at its dimmest moment)...
+const TWINKLE_STRENGTH = 0.55
+// ...and how slowly: one soft pulse takes between these many seconds.
+const TWINKLE_SECONDS = [3, 9]
+// Motion
 const DRIFT_SPEED = 0.35 // scene units per second the camera glides forward (very slow)
 const SWAY = 0.8 // how far the camera sways sideways over time
 const POINTER_SHIFT = 1.2 // how far the camera follows the mouse
 const SCROLL_SHIFT = 0.0025 // camera moves this much per scrolled pixel...
 const SCROLL_LIMIT = 4 // ...but never more than this
 const EASE_PER_SECOND = 3 // how quickly the camera catches up with the mouse/scroll
-const DRIFT_FPS = 30 // frames per second when only the slow drift is moving
-// Star colours: neutral and warm whites only, like the 2D star field (no blue tint).
+const FPS = 30 // frames per second while visible (never more)
+// The box of space the stars live in
+const DEPTH = 140 // how deep the box of stars is (scene units)
+const SPREAD = 70 // how far the stars reach left/right and up/down
+// Star colours: almost all pure white; a few very slightly warm or cool (the sky stays black).
 const COLOURS = [
-  [1, 1, 1],
-  [1, 1, 1],
-  [0.95, 0.95, 0.95],
-  [1, 0.96, 0.89],
-  [1, 0.9, 0.78],
+  [1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1],
+  [1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1],
+  [1, 0.95, 0.88], // slightly warm
+  [0.93, 0.96, 1], // slightly cool
 ]
+// =======================================================================================
 
 const VERTEX = /* glsl */ `
   uniform float uTravel;     // how far the camera has glided forward
+  uniform float uTime;       // seconds since start (for the twinkle)
   uniform float uDepth;
   uniform float uPixelRatio;
-  attribute float aSize;     // star size (bigger = brighter star)
+  attribute float aSize;     // star size in screen pixels at middle distance
   attribute float aBright;   // star brightness 0..1
+  attribute float aGlow;     // 0 = plain dot, 1 = big star with a soft glow
+  attribute vec3 aTwinkle;   // x: strength (0 = steady), y: speed, z: phase (its own start point)
   attribute vec3 aColor;
   varying float vAlpha;
+  varying float vSize;       // the point's size on screen, in pixels
+  varying float vSigma;      // how wide the star's soft dot is, in pixels
+  varying float vGlow;
   varying vec3 vColor;
   void main() {
     vec3 p = position;
@@ -61,23 +88,40 @@ const VERTEX = /* glsl */ `
     p.z = mod(p.z + uTravel, uDepth) - uDepth;
     vec4 viewPosition = modelViewMatrix * vec4(p, 1.0);
     float distance = -viewPosition.z;
-    // Nearer stars look a little bigger, but never become blobs.
-    gl_PointSize = clamp(aSize * uPixelRatio * (60.0 / max(distance, 1.0)), 1.5 * uPixelRatio, 3.5 * uPixelRatio);
+    // Perspective: nearer stars a little bigger, farther ones a little smaller (within limits).
+    float depthScale = clamp(40.0 / max(distance, 1.0), 0.6, 1.4);
+    float diameter = aSize * depthScale * uPixelRatio; // how big the star looks, in pixels
+    // Each star is a soft dot that fades smoothly from its centre (never smaller than about
+    // one pixel). Its light is spread over a few pixels, so as it drifts across the pixel grid
+    // it does not flicker; only the stars that are meant to twinkle change brightness.
+    vSigma = max(diameter * 0.4, 0.45);
+    // The point must hold the whole soft dot, and the glow around big stars.
+    gl_PointSize = max(diameter * (1.0 + 1.5 * aGlow), vSigma * 6.0) + 2.0;
+    vSize = gl_PointSize;
+    vGlow = aGlow;
     // Fade in at the far end and out very close, so wrapping never "pops".
     // (smoothstep needs its low edge first, so "1.0 - smoothstep" is used to fade OUT.)
     float fade = (1.0 - smoothstep(uDepth * 0.75, uDepth, distance)) * smoothstep(1.0, 6.0, distance);
-    vAlpha = aBright * fade;
+    // Twinkle: a slow, soft pulse in brightness only (steady stars have strength 0).
+    float twinkle = 1.0 - aTwinkle.x * (0.5 + 0.5 * sin(uTime * aTwinkle.y + aTwinkle.z));
+    vAlpha = aBright * fade * twinkle;
     vColor = aColor;
     gl_Position = projectionMatrix * viewPosition;
   }
 `
 const FRAGMENT = /* glsl */ `
   varying float vAlpha;
+  varying float vSize;
+  varying float vSigma;
+  varying float vGlow;
   varying vec3 vColor;
   void main() {
-    // A soft round dot instead of a square.
-    float d = length(gl_PointCoord - 0.5);
-    float a = vAlpha * pow(1.0 - smoothstep(0.0, 0.5, d), 1.6);
+    float r = length(gl_PointCoord - 0.5) * vSize; // distance from the star's centre, in pixels
+    // The star: a round, soft dot (bright centre, smooth fade outwards).
+    float star = exp(-0.5 * r * r / (vSigma * vSigma));
+    // The glow: only on big stars (vGlow = 1), gentle and fading to nothing at the edge.
+    float glow = vGlow * 0.3 * pow(max(1.0 - r / (0.5 * vSize), 0.0), 2.0);
+    float a = vAlpha * max(star, glow);
     if (a < 0.004) discard;
     gl_FragColor = vec4(vColor * a, a); // colour already multiplied by alpha
   }
@@ -95,25 +139,47 @@ function seededRandom(seed) {
 
 function makeStars(count) {
   const random = seededRandom(20261211)
+  const between = ([low, high]) => low + random() * (high - low)
   const positions = new Float32Array(count * 3)
   const sizes = new Float32Array(count)
   const brightness = new Float32Array(count)
+  const glows = new Float32Array(count)
+  const twinkles = new Float32Array(count * 3)
   const colours = new Float32Array(count * 3)
   for (let i = 0; i < count; i++) {
     positions[i * 3] = (random() * 2 - 1) * SPREAD
     positions[i * 3 + 1] = (random() * 2 - 1) * SPREAD * 0.65
     positions[i * 3 + 2] = -random() * DEPTH
-    // Like the real sky: most stars faint, some medium, a few bright.
-    const kind = random()
-    sizes[i] = kind < 0.85 ? 0.8 + random() * 0.8 : kind < 0.98 ? 1.6 + random() * 1.0 : 2.6 + random() * 1.2
-    brightness[i] = kind < 0.85 ? 0.4 + random() * 0.35 : kind < 0.98 ? 0.75 + random() * 0.2 : 1
-    const colour = COLOURS[Math.floor(random() * COLOURS.length)]
-    colours.set(colour, i * 3)
+    // Like the real sky: most stars small and faint, some medium, a few big and bright.
+    const roll = random()
+    const kind = roll < LARGE_SHARE ? 'large' : roll < LARGE_SHARE + MEDIUM_SHARE ? 'medium' : 'small'
+    if (kind === 'large') {
+      sizes[i] = between(LARGE_STAR_SIZE)
+      brightness[i] = 1
+      glows[i] = 1
+    } else if (kind === 'medium') {
+      sizes[i] = between(MEDIUM_STAR_SIZE)
+      brightness[i] = between([0.7, 0.95])
+    } else {
+      sizes[i] = between(SMALL_STAR_SIZE)
+      brightness[i] = between([0.4, 0.75])
+    }
+    brightness[i] *= STAR_BRIGHTNESS
+    // Some stars twinkle, each with its own speed and starting point; big ones twinkle most.
+    if (random() < TWINKLE_SHARE[kind]) {
+      const strength = TWINKLE_STRENGTH * (kind === 'large' ? 1 : kind === 'medium' ? 0.75 : 0.6)
+      twinkles[i * 3] = strength * between([0.7, 1])
+      twinkles[i * 3 + 1] = (Math.PI * 2) / between(TWINKLE_SECONDS)
+      twinkles[i * 3 + 2] = random() * Math.PI * 2
+    }
+    colours.set(COLOURS[Math.floor(random() * COLOURS.length)], i * 3)
   }
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
   geometry.setAttribute('aSize', new Float32BufferAttribute(sizes, 1))
   geometry.setAttribute('aBright', new Float32BufferAttribute(brightness, 1))
+  geometry.setAttribute('aGlow', new Float32BufferAttribute(glows, 1))
+  geometry.setAttribute('aTwinkle', new Float32BufferAttribute(twinkles, 3))
   geometry.setAttribute('aColor', new Float32BufferAttribute(colours, 3))
   return geometry
 }
@@ -142,7 +208,7 @@ export function createSpaceScene(holder, { onFail } = {}) {
   const material = new ShaderMaterial({
     vertexShader: VERTEX,
     fragmentShader: FRAGMENT,
-    uniforms: { uTravel: { value: 0 }, uDepth: { value: DEPTH }, uPixelRatio: { value: 1 } },
+    uniforms: { uTravel: { value: 0 }, uTime: { value: 0 }, uDepth: { value: DEPTH }, uPixelRatio: { value: 1 } },
     transparent: true,
     depthWrite: false,
     blending: AdditiveBlending,
@@ -163,7 +229,6 @@ export function createSpaceScene(holder, { onFail } = {}) {
     material.uniforms.uPixelRatio.value = ratio
     camera.aspect = width / height
     camera.updateProjectionMatrix()
-    needsDraw = true
   }
 
   // ---- What the camera follows (mouse and scroll), and where it is now ----
@@ -172,20 +237,16 @@ export function createSpaceScene(holder, { onFail } = {}) {
   function onPointerMove(event) {
     target.x = (event.clientX / window.innerWidth) * 2 - 1
     target.y = (event.clientY / window.innerHeight) * 2 - 1
-    wake()
   }
   function onScroll() {
     target.scroll = Math.min(window.scrollY * SCROLL_SHIFT, SCROLL_LIMIT)
-    wake()
   }
 
-  // ---- The frame loop (paused when nothing can be seen) ----
+  // ---- The frame loop: at most 30 frames per second, paused when nothing can be seen ----
   let frame = 0
   let running = false
   let tabVisible = !document.hidden
   let onScreen = true
-  let needsDraw = true
-  let lastTime = 0
   let lastDraw = 0
   let travel = 0
   let clock = 0
@@ -194,13 +255,10 @@ export function createSpaceScene(holder, { onFail } = {}) {
   function shouldRun() {
     return tabVisible && onScreen
   }
-  function wake() {
-    if (!running && shouldRun()) start()
-  }
   function start() {
     if (running) return
     running = true
-    lastTime = performance.now()
+    lastDraw = performance.now()
     frame = requestAnimationFrame(tick)
   }
   function stop() {
@@ -211,37 +269,30 @@ export function createSpaceScene(holder, { onFail } = {}) {
   function tick(time) {
     if (!running) return
     frame = requestAnimationFrame(tick)
-    const dt = Math.min((time - lastTime) / 1000, 0.1) // seconds since the last tick (capped after a pause)
-    lastTime = time
+    // Skip screen refreshes until 1/30 s has passed (a little early is fine: screens refresh
+    // in steps of about 16.7 ms, so waiting for the full 33.3 ms could halve the rate).
+    if (time - lastDraw < 1000 / FPS - 4) return
+    const dt = Math.min((time - lastDraw) / 1000, 0.1) // seconds since the last frame (capped after a pause)
+    lastDraw = time
     clock += dt
     travel += DRIFT_SPEED * dt
-
     // Ease the camera towards the mouse and scroll position.
     const ease = 1 - Math.exp(-EASE_PER_SECOND * dt)
-    let easing = false
-    for (const key of ['x', 'y', 'scroll']) {
-      const gap = target[key] - now[key]
-      if (Math.abs(gap) > 0.0005) easing = true
-      now[key] += gap * ease
-    }
-
-    // While easing: every frame (smooth). Drift only: 30 frames per second is plenty.
-    if (!easing && !needsDraw && time - lastDraw < 1000 / DRIFT_FPS) return
-    draw(time)
+    for (const key of ['x', 'y', 'scroll']) now[key] += (target[key] - now[key]) * ease
+    draw()
   }
 
-  function draw(time) {
+  function draw() {
     camera.position.x = Math.sin(clock * 0.05) * SWAY + now.x * POINTER_SHIFT
     camera.position.y = Math.cos(clock * 0.037) * SWAY * 0.6 - now.y * POINTER_SHIFT * 0.6 - now.scroll
     camera.position.z = 0
     camera.lookAt(camera.position.x * 0.3, camera.position.y * 0.3, -DEPTH)
     material.uniforms.uTravel.value = travel % DEPTH
+    material.uniforms.uTime.value = clock
     const started = performance.now()
     renderer.render(scene, camera)
     stats.renderMs += performance.now() - started
     stats.frames += 1
-    lastDraw = time
-    needsDraw = false
     // Every 30 frames, write the numbers on the canvas (cheap; read by the UI tests).
     if (stats.frames % 30 === 0) {
       canvas.dataset.frames = String(stats.frames)
@@ -250,15 +301,17 @@ export function createSpaceScene(holder, { onFail } = {}) {
   }
 
   // ---- Pause when the tab is hidden or the canvas is off screen ----
-  function onVisibility() {
-    tabVisible = !document.hidden
+  function update() {
     if (shouldRun()) start()
     else stop()
   }
+  function onVisibility() {
+    tabVisible = !document.hidden
+    update()
+  }
   const observer = new IntersectionObserver((entries) => {
     onScreen = entries[entries.length - 1].isIntersecting
-    if (shouldRun()) start()
-    else stop()
+    update()
   })
   observer.observe(canvas)
 
@@ -268,7 +321,7 @@ export function createSpaceScene(holder, { onFail } = {}) {
     clearTimeout(resizeTimer)
     resizeTimer = setTimeout(() => {
       resize()
-      wake()
+      if (!running) draw() // keep the picture right even while paused
     }, 150)
   }
 
@@ -288,8 +341,8 @@ export function createSpaceScene(holder, { onFail } = {}) {
   resize()
   onScroll()
   now.scroll = target.scroll // start where the page already is, without a swoop
-  draw(performance.now()) // the first frame right away
-  if (shouldRun()) start()
+  draw() // the first frame right away
+  update()
 
   function destroy() {
     stop()

@@ -5,7 +5,8 @@ import { cn } from '../../lib/cn.js'
 // The one background behind every page (fixed, full screen, behind everything, no clicks).
 //
 // On larger screens with WebGL it shows a slowly drifting 3D star field (spaceScene.js).
-// Everywhere else it shows the existing still 2D star field (StarField.jsx):
+// Everywhere else it shows the 2D star field (StarField.jsx; still with "reduce motion",
+// otherwise with a very light twinkle):
 //   - phones (narrow screens), to save battery,
 //   - "reduce motion" switched on in the operating system,
 //   - no WebGL in this browser,
@@ -108,7 +109,7 @@ export function SpaceBackground() {
       data-background={want3d && ready ? '3d' : '2d'}
       data-fallback-reason={reason ?? (ready ? '' : 'loading')}
     >
-      {!(want3d && hideStars2d) && <StarField />}
+      {!(want3d && hideStars2d) && <StarField twinkle={!reducedMotion} />}
       {want3d && (
         <div
           ref={holderRef}
