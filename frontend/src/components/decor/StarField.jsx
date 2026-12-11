@@ -1,21 +1,27 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 
 // A very subtle 2D star layer behind every page (fixed, pointer-events: none). It is used on
 // phones, with "reduce motion", without WebGL, or while the 3D star field is loading.
 // Colours are neutral and warm whites only (the UI has no blue tint).
 //
-// The drawing code lives in stars2d.js, downloaded right after the page appears (a small
-// separate file, so the first page load stays small); the stars then fade in.
+// The drawing code lives in stars2d.js, a small separate file (so the first page load stays
+// small). Its download starts as soon as the app's code runs; until the stars are drawn the
+// canvas is simply transparent (no fade, so the stars appear together with the page).
 // The sky is drawn once (and again after resizing). With twinkle={true}, about one star in
 // five twinkles very lightly on a second canvas; with twinkle={false} ("reduce motion")
 // nothing moves at all. If stars2d.js cannot be downloaded, the page simply stays black.
 
-const CANVAS_CLASS = 'pointer-events-none fixed inset-0 -z-10 h-full w-full opacity-70 transition-opacity duration-700'
+const CANVAS_CLASS = 'pointer-events-none fixed inset-0 -z-10 h-full w-full opacity-70'
+
+// Start downloading the drawing code right away (once), not only when the stars first mount.
+// (The empty catch only stops a failed download being reported as an error; each user of the
+// download still sees the failure and simply shows no stars.)
+const stars2d = import('./stars2d.js')
+stars2d.catch(() => {})
 
 export function StarField({ twinkle = false }) {
   const canvasRef = useRef(null)
   const twinkleRef = useRef(null)
-  const [drawn, setDrawn] = useState(false)
 
   useEffect(() => {
     let stopTwinkle = () => {}
@@ -25,12 +31,11 @@ export function StarField({ twinkle = false }) {
       stopTwinkle()
       if (canvasRef.current) stopTwinkle = paint(canvasRef.current, twinkle ? twinkleRef.current : null)
     }
-    import('./stars2d.js')
+    stars2d
       .then(({ paintSky }) => {
         if (!active) return
         paint = paintSky
         draw()
-        setDrawn(true)
       })
       .catch(() => {}) // no stars: the page stays plain black, everything else still works
 
@@ -49,12 +54,10 @@ export function StarField({ twinkle = false }) {
     }
   }, [twinkle])
 
-  // Hidden (opacity 0) until the first drawing, then fades in to the usual 70%.
-  const style = drawn ? undefined : { opacity: 0 }
   return (
     <>
-      <canvas ref={canvasRef} aria-hidden="true" className={CANVAS_CLASS} style={style} />
-      {twinkle && <canvas ref={twinkleRef} aria-hidden="true" data-twinkle="" className={CANVAS_CLASS} style={style} />}
+      <canvas ref={canvasRef} aria-hidden="true" className={CANVAS_CLASS} />
+      {twinkle && <canvas ref={twinkleRef} aria-hidden="true" data-twinkle="" className={CANVAS_CLASS} />}
     </>
   )
 }

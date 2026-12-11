@@ -87,9 +87,9 @@ const VERTEX = /* glsl */ `
     // Wrap around: a star that passes the camera reappears at the far end of the box.
     p.z = mod(p.z + uTravel, uDepth) - uDepth;
     vec4 viewPosition = modelViewMatrix * vec4(p, 1.0);
-    float distance = -viewPosition.z;
+    float dist = -viewPosition.z; // how far the star is from the camera
     // Perspective: nearer stars a little bigger, farther ones a little smaller (within limits).
-    float depthScale = clamp(40.0 / max(distance, 1.0), 0.6, 1.4);
+    float depthScale = clamp(40.0 / max(dist, 1.0), 0.6, 1.4);
     float diameter = aSize * depthScale * uPixelRatio; // how big the star looks, in pixels
     // Each star is a soft dot that fades smoothly from its centre (never smaller than about
     // one pixel). Its light is spread over a few pixels, so as it drifts across the pixel grid
@@ -101,7 +101,7 @@ const VERTEX = /* glsl */ `
     vGlow = aGlow;
     // Fade in at the far end and out very close, so wrapping never "pops".
     // (smoothstep needs its low edge first, so "1.0 - smoothstep" is used to fade OUT.)
-    float fade = (1.0 - smoothstep(uDepth * 0.75, uDepth, distance)) * smoothstep(1.0, 6.0, distance);
+    float fade = (1.0 - smoothstep(uDepth * 0.75, uDepth, dist)) * smoothstep(1.0, 6.0, dist);
     // Twinkle: a slow, soft pulse in brightness only (steady stars have strength 0).
     float twinkle = 1.0 - aTwinkle.x * (0.5 + 0.5 * sin(uTime * aTwinkle.y + aTwinkle.z));
     vAlpha = aBright * fade * twinkle;
@@ -184,11 +184,14 @@ function makeStars(count) {
   return geometry
 }
 
-// Builds the scene inside `holder` (a full-screen box).
-//   onFail(reason) is called if the graphics card drops the scene ("WebGL context lost");
-//   the page then shows the 2D star field instead.
+// Builds the scene inside `holder` (a full-screen box), on a brand-new canvas every time
+// (React may build, destroy and build again in development: nothing is ever reused).
+//   onReady()        the first frames were really drawn (only then may the 2D stars go away)
+//   onLost()         the graphics card dropped the scene ("WebGL context lost")
+//   onError(reason)  the scene cannot work here (for example its shader did not compile)
+//   log(message)     notes for the browser console in development (what happened and why)
 // Returns { destroy }. Throws if WebGL cannot start.
-export function createSpaceScene(holder, { onFail } = {}) {
+export function createSpaceScene(holder, { onReady, onLost, onError, log = () => {} } = {}) {
   const canvas = document.createElement('canvas')
   canvas.style.display = 'block'
   canvas.style.width = '100%'
@@ -197,6 +200,14 @@ export function createSpaceScene(holder, { onFail } = {}) {
   // alpha: transparent, so the page's own black (index.css) shows through.
   const renderer = new WebGLRenderer({ canvas, antialias: false, alpha: true, powerPreference: 'low-power' })
   renderer.setClearColor(0x000000, 0)
+  // If the shader program cannot be built, three.js would only log it and draw nothing.
+  // Report it instead, so the page keeps the 2D stars.
+  let broken = false
+  renderer.debug.onShaderError = () => {
+    broken = true
+    log('the star shader did not compile on this graphics card')
+    queueMicrotask(() => onError?.('shader-error'))
+  }
 
   const scene = new Scene()
   const camera = new PerspectiveCamera(60, 1, 0.5, DEPTH + 10)
@@ -293,6 +304,7 @@ export function createSpaceScene(holder, { onFail } = {}) {
     renderer.render(scene, camera)
     stats.renderMs += performance.now() - started
     stats.frames += 1
+    if (stats.frames === 2 && !broken) onReady?.() // really drawing: the 2D stars may go
     // Every 30 frames, write the numbers on the canvas (cheap; read by the UI tests).
     if (stats.frames % 30 === 0) {
       canvas.dataset.frames = String(stats.frames)
@@ -302,8 +314,10 @@ export function createSpaceScene(holder, { onFail } = {}) {
 
   // ---- Pause when the tab is hidden or the canvas is off screen ----
   function update() {
+    const wasRunning = running
     if (shouldRun()) start()
     else stop()
+    if (wasRunning !== running) log(running ? 'drawing' : `paused (${tabVisible ? 'canvas off screen' : 'tab hidden'}), not a failure`)
   }
   function onVisibility() {
     tabVisible = !document.hidden
@@ -326,10 +340,10 @@ export function createSpaceScene(holder, { onFail } = {}) {
   }
 
   // ---- The graphics card can drop the scene (driver reset, too many 3D pages) ----
-  function onContextLost(event) {
-    event.preventDefault()
+  function onContextLost() {
     stop()
-    onFail?.('context-lost')
+    log('WebGL context lost (the graphics card dropped the scene)')
+    onLost?.()
   }
 
   canvas.addEventListener('webglcontextlost', onContextLost)
@@ -357,6 +371,8 @@ export function createSpaceScene(holder, { onFail } = {}) {
     geometry.dispose()
     material.dispose()
     renderer.dispose()
+    // Free the graphics card at once (this canvas is never reused); skip it if already lost.
+    if (!renderer.getContext().isContextLost()) renderer.forceContextLoss()
     canvas.remove()
   }
 
