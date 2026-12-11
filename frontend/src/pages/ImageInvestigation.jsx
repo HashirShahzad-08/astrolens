@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { CircleAlert, KeyRound, ShieldCheck } from 'lucide-react'
+import { CircleAlert, KeyRound } from 'lucide-react'
 import { analyzeImage, getGeminiStatus } from '../api.js'
+import { saveImageReport } from '../lib/savedReports.js'
+import { SavedNotice } from '../components/ui/SavedNotice.jsx'
+import { ImageLimitations, ImageNotes } from '../components/investigation/ImageNotes.jsx'
 import { RotatingGalaxy } from '../components/decor/RotatingGalaxy.jsx'
 import { InvestigationDemo } from '../components/illustrations/InvestigationDemo.jsx'
 import { AiInterpretation } from '../components/investigation/AiInterpretation.jsx'
@@ -45,6 +48,7 @@ export default function ImageInvestigation() {
   const [uploaded, setUploaded] = useState(false)
   const [startedAt, setStartedAt] = useState(0)
   const [result, setResult] = useState(null)
+  const [saved, setSaved] = useState(null) // was the result saved for the Report page?
   const [error, setError] = useState(null)
   const [userKey, setUserKey] = useState(loadUserKey)
   const [showSettings, setShowSettings] = useState(false)
@@ -87,6 +91,7 @@ export default function ImageInvestigation() {
     setUploaded(false)
     setStartedAt(Date.now())
     setResult(null)
+    setSaved(null)
     setError(null)
     try {
       const data = await analyzeImage({
@@ -97,6 +102,8 @@ export default function ImageInvestigation() {
         signal: controller.signal,
       })
       setResult(data)
+      // Keep a copy for the Report page: file name and object name only, never the image itself.
+      setSaved(saveImageReport({ fileName: file.name, objectName: name || null, response: data }))
       // On phones the result is below the upload area: bring it into view.
       if (window.matchMedia('(max-width: 1023px)').matches) {
         requestAnimationFrame(() => answerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
@@ -185,36 +192,11 @@ export default function ImageInvestigation() {
 
         {result && !busy && (
           <div className="mt-16 space-y-12">
+            <SavedNotice saved={saved} />
             <RetrievedFacts facts={result.retrieved_facts} />
 
-            {result.notes?.length > 0 && (
-              <section aria-labelledby="notes-title" className="border border-hairline bg-black/70 p-4 sm:p-6">
-                <h2 id="notes-title" className="caps text-[11px] text-fg-muted">
-                  Notes from the backend checks
-                </h2>
-                <p className="mt-2 text-xs text-fg-faint">Written by the AstroLens backend, not by Gemini.</p>
-                <ul className="mt-4 space-y-2">
-                  {result.notes.map((note) => (
-                    <li key={note} className="flex gap-2 text-sm leading-relaxed text-fg-muted">
-                      <ShieldCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-fg-faint" />
-                      {note}
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
-
-            <section aria-labelledby="limits-title" className="border border-hairline-strong bg-black/70 p-4 sm:p-6">
-              <h2 id="limits-title" className="font-display text-xl font-bold tracking-[0.04em] uppercase">
-                Limitations
-              </h2>
-              <p className="mt-1 text-xs text-fg-faint">What cannot be concluded from this image and these results.</p>
-              <ul className="mt-4 list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-fg-muted marker:text-fg-faint">
-                {[...new Set([...(result.limitations ?? []), ...(ai?.limitations ?? [])])].map((item) => (
-                  <li key={item}>{item}</li>
-                ))}
-              </ul>
-            </section>
+            <ImageNotes notes={result.notes} />
+            <ImageLimitations result={result} />
           </div>
         )}
       </div>

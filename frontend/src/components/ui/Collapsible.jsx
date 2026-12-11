@@ -6,8 +6,9 @@ import { cn } from '../../lib/cn.js'
 const DESKTOP = '(min-width: 1024px)'
 
 // A titled section that can be folded away. Clicking the title opens or closes it.
-export function Collapsible({ title, count, children, className }) {
-  const [open, setOpen] = useState(() => window.matchMedia(DESKTOP).matches)
+// defaultOpen=true starts it open on every screen (the Report page shows everything).
+export function Collapsible({ title, count, children, className, defaultOpen }) {
+  const [open, setOpen] = useState(() => defaultOpen ?? window.matchMedia(DESKTOP).matches)
   const bodyId = useId()
   return (
     <section className={className}>
@@ -17,7 +18,7 @@ export function Collapsible({ title, count, children, className }) {
           aria-expanded={open}
           aria-controls={bodyId}
           onClick={() => setOpen((value) => !value)}
-          className="group flex w-full items-center justify-between gap-3 border-b border-hairline pb-2 text-left"
+          className="group flex min-h-10 w-full items-center justify-between gap-3 border-b border-hairline py-2 text-left"
         >
           <span className="caps text-[11px] text-fg-faint transition-colors group-hover:text-fg">
             {title}
@@ -25,7 +26,7 @@ export function Collapsible({ title, count, children, className }) {
           </span>
           <ChevronDown
             aria-hidden="true"
-            className={cn('size-4 shrink-0 text-fg-faint transition-transform group-hover:text-fg', open && 'rotate-180')}
+            className={cn('size-4 shrink-0 text-fg-faint transition-transform group-hover:text-fg print:hidden', open && 'rotate-180')}
           />
         </button>
       </h4>

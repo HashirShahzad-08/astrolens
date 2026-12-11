@@ -6,10 +6,12 @@ import { ActivityTimeline } from '../components/scientist/ActivityTimeline.jsx'
 import { ResearchReport } from '../components/scientist/ResearchReport.jsx'
 import { SettingsPanel } from '../components/scientist/SettingsPanel.jsx'
 import { OutlineButton } from '../components/ui/OutlineButton.jsx'
+import { SavedNotice } from '../components/ui/SavedNotice.jsx'
 import { PageHeader } from '../components/ui/PageHeader.jsx'
 import { cn } from '../lib/cn.js'
 import { EXAMPLE_QUESTIONS } from '../lib/exampleQuestions.js'
 import { loadUserKey, saveUserKey } from '../lib/geminiKey.js'
+import { saveAiScientistReport } from '../lib/savedReports.js'
 
 // AI Scientist: ask a question, watch the agent's REAL tool calls appear live, read the report.
 // Every step, number, source and note on this page comes from the backend's live events
@@ -87,7 +89,11 @@ export default function AIScientist() {
               : [...t.steps, toRow(data)],
           }))
         } else if (name === 'report') {
+          // Keep a copy for the Report page (this tab's sessionStorage; never the user's key).
+          // A follow-up is added to the saved conversation instead of making a new entry.
+          const saved = saveAiScientistReport({ question: trimmed, followUp, response: data })
           updateTurn(id, () => ({
+            saved,
             running: false,
             report: data.report,
             steps: (data.steps ?? []).map(toRow),
@@ -309,6 +315,11 @@ export default function AIScientist() {
                     busy={busy}
                   />
                 </div>
+                {turn.saved && (
+                  <div className="mt-3 flex lg:justify-end">
+                    <SavedNotice saved={turn.saved} />
+                  </div>
+                )}
               </article>
             ))}
           </div>

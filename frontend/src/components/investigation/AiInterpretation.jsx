@@ -7,7 +7,8 @@ import { AIInterpretationChip } from '../ui/Chips.jsx'
 const LEVELS = ['low', 'medium', 'high']
 
 // Gemini's reading of the image (ai_interpretation). Everything here is interpretation, not data.
-export function AiInterpretation({ ai, objectNameFromUser, busy, onAnswer }) {
+// readOnly (Report page): Gemini's question is shown as text, without the answer form.
+export function AiInterpretation({ ai, objectNameFromUser, busy, onAnswer, readOnly = false }) {
   return (
     <section aria-labelledby="ai-title" className="border border-dashed border-fg/30 bg-black/70 p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -32,9 +33,15 @@ export function AiInterpretation({ ai, objectNameFromUser, busy, onAnswer }) {
         Written by Gemini from how the image looks. It is not a measurement and not a confirmed identification.
       </p>
 
-      {ai.needs_user_input && (
-        <NeedsInput question={ai.question_for_user} previous={objectNameFromUser} busy={busy} onAnswer={onAnswer} />
-      )}
+      {ai.needs_user_input &&
+        (readOnly ? (
+          <p className="mt-5 flex gap-2 border border-hairline-strong p-3 text-sm leading-relaxed text-fg-muted">
+            <CircleHelp aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+            Gemini asked: {ai.question_for_user || 'the object’s name or where the image comes from.'}
+          </p>
+        ) : (
+          <NeedsInput question={ai.question_for_user} previous={objectNameFromUser} busy={busy} onAnswer={onAnswer} />
+        ))}
 
       <div className="mt-6 grid gap-6 sm:grid-cols-2">
         <ListBlock title="Visible features" items={ai.visible_features} />

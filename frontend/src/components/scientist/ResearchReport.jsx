@@ -11,7 +11,18 @@ import { RetrievedPlanets } from './RetrievedPlanets.jsx'
 // events: the report text (Gemini), retrieved_data, fact_check and notes (the backend). Nothing is made up here.
 // Layout: "Key takeaways" first (title, summary, fact-check bar), then findings, then the long
 // sections as folding sections (open on desktop, closed on phones).
-export function ResearchReport({ turn, knownStepIds, onEvidence, onFollowUp, onOpenSettings, busy }) {
+// readOnly (Report page): no follow-up chips, evidence ids are plain labels, every section open.
+// showTitle=false hides the report title (the Report page already shows it above).
+export function ResearchReport({
+  turn,
+  knownStepIds,
+  onEvidence,
+  onFollowUp,
+  onOpenSettings,
+  busy,
+  readOnly = false,
+  showTitle = true,
+}) {
   const { report, error, running } = turn
 
   return (
@@ -42,6 +53,8 @@ export function ResearchReport({ turn, knownStepIds, onEvidence, onFollowUp, onO
             retrievedData={turn.retrieved_data ?? {}}
             factCheck={turn.fact_check}
             idPrefix={turn.id}
+            readOnly={readOnly}
+            showTitle={showTitle}
             knownStepIds={knownStepIds}
             onEvidence={onEvidence}
             onFollowUp={onFollowUp}
@@ -50,7 +63,7 @@ export function ResearchReport({ turn, knownStepIds, onEvidence, onFollowUp, onO
         )}
 
         {turn.notes?.length > 0 && (
-          <Collapsible title="Notes from the backend checks" count={turn.notes.length}>
+          <Collapsible title="Notes from the backend checks" count={turn.notes.length} defaultOpen={readOnly || undefined}>
             <p className="mb-3 text-xs leading-relaxed text-fg-faint">
               Written by the AstroLens backend, not by Gemini: corrections its safety checks made, or why the run stopped.
             </p>
@@ -65,7 +78,9 @@ export function ResearchReport({ turn, knownStepIds, onEvidence, onFollowUp, onO
           </Collapsible>
         )}
 
-        {Object.keys(turn.retrieved_data ?? {}).length > 0 && <Sources retrievedData={turn.retrieved_data} />}
+        {Object.keys(turn.retrieved_data ?? {}).length > 0 && (
+          <Sources retrievedData={turn.retrieved_data} open={readOnly || undefined} />
+        )}
       </div>
     </section>
   )
@@ -80,16 +95,19 @@ function Block({ title, children }) {
   )
 }
 
-function ReportBody({ report, retrievedData, factCheck, idPrefix, knownStepIds, onEvidence, onFollowUp, busy }) {
+function ReportBody({ report, retrievedData, factCheck, idPrefix, knownStepIds, onEvidence, onFollowUp, busy, readOnly, showTitle }) {
   const planets = planetsFromRetrieved(retrievedData)
+  const open = readOnly || undefined // Report page: every folding section starts open
   return (
     <>
       {/* ---------- Key takeaways: what most readers need ---------- */}
       <div>
         <p className="mb-2 caps text-[10.5px] text-fg-faint">Key takeaways</p>
-        <h3 className="font-display text-2xl leading-tight font-bold tracking-[0.03em] uppercase sm:text-[1.75rem]">
-          {report.title}
-        </h3>
+        {showTitle && (
+          <h3 className="font-display text-2xl leading-tight font-bold tracking-[0.03em] uppercase sm:text-[1.75rem]">
+            {report.title}
+          </h3>
+        )}
         <CheckedText
           text={report.summary}
           numbers={checkedNumbersFor(factCheck, 'summary')}
@@ -102,7 +120,7 @@ function ReportBody({ report, retrievedData, factCheck, idPrefix, knownStepIds, 
           <span className="ml-2 text-xs text-fg-faint">Title and summary are written by Gemini.</span>
         </div>
         <div className="mt-4">
-          <FactCheckBar factCheck={factCheck} report={report} idPrefix={idPrefix} />
+          <FactCheckBar factCheck={factCheck} report={report} idPrefix={idPrefix} listOpen={readOnly} />
         </div>
       </div>
 
@@ -126,7 +144,12 @@ function ReportBody({ report, retrievedData, factCheck, idPrefix, knownStepIds, 
                 {finding.evidence?.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="mr-1 font-mono text-[10.5px] text-fg-faint uppercase">Evidence</span>
-                    {finding.evidence.map((id) => (
+                    {finding.evidence.map((id) =>
+                      readOnly ? (
+                        <span key={id} className="border border-hairline-strong px-2 py-1 font-mono text-[11px] text-fg-muted">
+                          {id}
+                        </span>
+                      ) : (
                       <button
                         key={id}
                         type="button"
@@ -137,7 +160,8 @@ function ReportBody({ report, retrievedData, factCheck, idPrefix, knownStepIds, 
                       >
                         {id}
                       </button>
-                    ))}
+                      ),
+                    )}
                   </div>
                 )}
               </li>
@@ -147,7 +171,7 @@ function ReportBody({ report, retrievedData, factCheck, idPrefix, knownStepIds, 
       )}
 
       {planets.length > 0 && (
-        <Collapsible title="Retrieved data" count={planets.length}>
+        <Collapsible title="Retrieved data" count={planets.length} defaultOpen={open}>
           <p className="mb-3 text-xs leading-relaxed text-fg-faint">
             Every planet the tools retrieved in this conversation, once each. Built by the page from retrieved_data
             (the backend's copy of the real tool results), not written by Gemini.
@@ -157,7 +181,7 @@ function ReportBody({ report, retrievedData, factCheck, idPrefix, knownStepIds, 
       )}
 
       {report.comparison_notes?.length > 0 && (
-        <Collapsible title="Comparison notes" count={report.comparison_notes.length}>
+        <Collapsible title="Comparison notes" count={report.comparison_notes.length} defaultOpen={open}>
           <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-fg-muted marker:text-fg-faint">
             {report.comparison_notes.map((note, index) => (
               <li key={index}>
@@ -175,7 +199,7 @@ function ReportBody({ report, retrievedData, factCheck, idPrefix, knownStepIds, 
       )}
 
       {report.missing_data?.length > 0 && (
-        <Collapsible title="Missing data" count={report.missing_data.length}>
+        <Collapsible title="Missing data" count={report.missing_data.length} defaultOpen={open}>
           <ul className="space-y-2">
             {report.missing_data.map((item, index) => (
               <li key={index} className="flex flex-col items-start gap-2 border border-warn-400/30 bg-warn-400/[0.05] p-3 sm:flex-row sm:items-center">
@@ -188,12 +212,12 @@ function ReportBody({ report, retrievedData, factCheck, idPrefix, knownStepIds, 
       )}
 
       {report.limitations?.length > 0 && (
-        <Collapsible title="Limitations" count={report.limitations.length}>
+        <Collapsible title="Limitations" count={report.limitations.length} defaultOpen={open}>
           <TextList items={report.limitations} />
         </Collapsible>
       )}
 
-      {report.suggested_follow_ups?.length > 0 && (
+      {!readOnly && report.suggested_follow_ups?.length > 0 && (
         <Block title="Suggested follow-ups">
           <div className="flex flex-wrap gap-2">
             {report.suggested_follow_ups.map((question) => (
@@ -231,9 +255,9 @@ function TextList({ items }) {
 }
 
 // Sources come from retrieved_data, which the BACKEND attaches from the real tool results.
-function Sources({ retrievedData }) {
+function Sources({ retrievedData, open }) {
   return (
-    <Collapsible title="Sources" count={Object.keys(retrievedData).length}>
+    <Collapsible title="Sources" count={Object.keys(retrievedData).length} defaultOpen={open}>
       <p className="mb-3 text-xs leading-relaxed text-fg-faint">
         Attached by the AstroLens backend from the real tool results, grouped by tool call. Gemini does not write these.
       </p>

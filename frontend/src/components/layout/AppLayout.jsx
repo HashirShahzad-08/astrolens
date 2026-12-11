@@ -17,7 +17,8 @@ export function AppLayout() {
   }, [location.pathname])
 
   return (
-    <div className="min-h-dvh">
+    // "app-shell": the print stylesheet (index.css) hides everything here except <main>.
+    <div className="app-shell min-h-dvh">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[80] focus:rounded-full focus:bg-ink-800 focus:px-4 focus:py-2 focus:text-sm"

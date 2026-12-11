@@ -30,7 +30,7 @@ const FLASH_MS = 1800
 
 // ---------- the bar at the top of the report ----------
 // report + idPrefix are used by the "Show N unverified numbers" list (snippets and jump links).
-export function FactCheckBar({ factCheck, report, idPrefix }) {
+export function FactCheckBar({ factCheck, report, idPrefix, listOpen = false }) {
   if (!factCheck) return null
 
   if (!factCheck.ok) {
@@ -88,14 +88,14 @@ export function FactCheckBar({ factCheck, report, idPrefix }) {
         retrieved data, not that the sentence around it is right. Hover or tap a marked number for details.
         {ignored > 0 && ` ${ignored} number${ignored === 1 ? ' was' : 's were'} not checked (call ids, list numbers, years).`}
       </p>
-      {unverified > 0 && <UnverifiedList factCheck={factCheck} report={report} idPrefix={idPrefix} />}
+      {unverified > 0 && <UnverifiedList factCheck={factCheck} report={report} idPrefix={idPrefix} startOpen={listOpen} />}
     </div>
   )
 }
 
 // "Show N unverified numbers": each one with its sentence and the checker's reason (closed at first).
-function UnverifiedList({ factCheck, report, idPrefix }) {
-  const [open, setOpen] = useState(false)
+function UnverifiedList({ factCheck, report, idPrefix, startOpen }) {
+  const [open, setOpen] = useState(startOpen)
   const [notShown, setNotShown] = useState(null) // id of an entry whose number is in a folded section
   const items = factCheck.sections.flatMap((section) =>
     section.numbers
@@ -128,7 +128,7 @@ function UnverifiedList({ factCheck, report, idPrefix }) {
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className="inline-flex items-center gap-1.5 text-xs text-warn-300 hover:text-warn-200"
+        className="inline-flex min-h-10 items-center gap-1.5 text-xs text-warn-300 hover:text-warn-200"
       >
         <ChevronDown aria-hidden="true" className={cn('size-3.5 transition-transform', open && 'rotate-180')} />
         {open ? 'Hide' : 'Show'} {items.length} unverified number{items.length === 1 ? '' : 's'}
@@ -244,6 +244,10 @@ function NumberMark({ id, piece, open, onEnter, onLeave, onToggle }) {
       )}
       {piece.number.status === 'unverified' && (
         <TriangleAlert aria-hidden="true" className="ml-0.5 inline size-3 -translate-y-px text-warn-300" />
+      )}
+      {/* On paper colour may be lost, so the status is also printed as text. */}
+      {piece.number.status !== 'verified' && (
+        <span className="hidden text-[0.75em] print:inline"> [{status.label.toLowerCase()}]</span>
       )}
     </button>
   )

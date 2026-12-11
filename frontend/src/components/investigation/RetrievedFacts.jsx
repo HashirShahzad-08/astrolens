@@ -5,7 +5,8 @@ import { UnavailableChip } from '../ui/Chips.jsx'
 
 // RETRIEVED FACTS: data fetched by the backend from SIMBAD and the NASA Image Library.
 // Nothing here is written by Gemini, and nothing is computed or picked by this page.
-export function RetrievedFacts({ facts }) {
+// linksOnly (Report page): NASA images are listed as plain links (no thumbnails).
+export function RetrievedFacts({ facts, linksOnly = false }) {
   const simbad = facts?.simbad ?? []
   return (
     <section aria-labelledby="facts-title" className="space-y-6">
@@ -31,7 +32,7 @@ export function RetrievedFacts({ facts }) {
         </div>
       )}
 
-      <NasaImages images={facts?.nasa_images} />
+      <NasaImages images={facts?.nasa_images} linksOnly={linksOnly} />
     </section>
   )
 }
@@ -195,7 +196,7 @@ function SmallTable({ head, rows }) {
   )
 }
 
-function NasaImages({ images }) {
+function NasaImages({ images, linksOnly }) {
   return (
     <article className="border border-hairline bg-black/70 p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -217,7 +218,26 @@ function NasaImages({ images }) {
         <>
           <SourceLine source={images.source} className="mt-4" />
           {images.query && <p className="mt-2 text-xs text-fg-faint">Search used: “{images.query}”</p>}
-          {images.images?.length ? (
+          {images.images?.length && linksOnly ? (
+            <ul className="mt-4 space-y-2 text-sm">
+              {images.images.map((image) => (
+                <li key={image.nasa_id} className="leading-relaxed">
+                  <a
+                    href={image.nasa_page_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-fg underline decoration-hairline-strong underline-offset-4 hover:decoration-fg"
+                  >
+                    {image.title}
+                  </a>
+                  <span className="ml-2 font-mono text-[11px] text-fg-faint">
+                    {image.date_created ? image.date_created.slice(0, 10) : 'date unavailable'}
+                  </span>
+                  <span className="block font-mono text-[11px] break-all text-fg-faint">{image.nasa_page_url}</span>
+                </li>
+              ))}
+            </ul>
+          ) : images.images?.length ? (
             <ul className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
               {images.images.map((image) => (
                 <li key={image.nasa_id}>

@@ -145,3 +145,97 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ---------- Printing ("Save as PDF (print)" on the Report page) ----------
+   White paper, black text. Navigation, star field, cursor sparkles and buttons marked
+   print:hidden disappear. Labels (RETRIEVED, AI INTERPRETATION, [unverified]...) are text,
+   so they still read correctly without colour. */
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm 12mm;
+  }
+  html,
+  body {
+    background: #fff !important;
+    color: #000 !important;
+    color-scheme: light;
+  }
+  /* Only the page itself: no top navigation, star field, cursor sparkles or skip link. */
+  .app-shell > :not(main) {
+    display: none !important;
+  }
+  .app-shell *,
+  .app-shell *::before,
+  .app-shell *::after {
+    color: #000 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+    border-color: #8c8c8c !important;
+    animation: none !important;
+    transition: none !important;
+  }
+  .report-document {
+    border: 0 !important;
+    padding: 0 !important;
+  }
+  a {
+    text-decoration: underline;
+  }
+  /* Tables fit the page width (no sideways scrolling on paper). */
+  .overflow-x-auto {
+    overflow: visible !important;
+  }
+  table {
+    width: 100% !important;
+    min-width: 0 !important;
+    font-size: 9pt;
+  }
+  th,
+  td {
+    white-space: normal !important;
+    padding: 3px 4px !important;
+  }
+  /* Keep findings, list items, table rows, boxes and the chart in one piece. */
+  li,
+  tr,
+  aside,
+  .avoid-break,
+  .recharts-wrapper {
+    break-inside: avoid;
+  }
+  h2,
+  h3,
+  h4,
+  h5 {
+    break-after: avoid;
+  }
+  /* The chart scales to the page width, keeping its shape; dark-theme strokes become printable.
+     Recharts puts a 0-wide box between its container and the chart, so every box in the chain
+     is set to the full width (a "max-width: 100%" of a 0-wide box would shrink the chart to nothing). */
+  .recharts-responsive-container {
+    width: 100% !important;
+  }
+  .recharts-responsive-container > div,
+  .recharts-wrapper,
+  .recharts-surface {
+    width: 100% !important;
+    height: auto !important;
+  }
+  .recharts-cartesian-grid line {
+    stroke: #d0d0d0 !important;
+  }
+  .recharts-reference-line line,
+  .recharts-cartesian-axis-line,
+  .recharts-cartesian-axis-tick-line {
+    stroke: #000 !important;
+  }
+  .recharts-text,
+  .recharts-label {
+    fill: #000 !important;
+  }
+  .recharts-symbols {
+    fill: #333 !important;
+  }
+}
