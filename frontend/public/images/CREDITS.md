@@ -76,18 +76,21 @@ deleted from this folder when the backgrounds became plain black:
 - Hubble Whirlpool Galaxy (`PIA04230`): only 648 × 809 px.
 - Juno image of Jupiter (`PIA21376`): credited "CC BY" to a citizen scientist, which is third-party copyright.
 
-## 3D model used
+## 3D models used
 
 | Used on | Title (as listed by NASA) | NASA page | File | Credit |
 |---|---|---|---|---|
 | Home "Space Explorer" section | James Webb Space Telescope (B) | https://science.nasa.gov/3d-resources/james-webb-space-telescope-b/ | `../models/nasa-james-webb-space-telescope-b.glb` (1,004,248 bytes, unchanged) | NASA |
+| Home "AI Scientist" section | International Space Station (ISS) (B) | https://science.nasa.gov/3d-resources/international-space-station-iss-b/ | `../models/nasa-international-space-station-b.glb` (476,992 bytes, unchanged) | NASA |
 
-- Downloaded on 2026-12-11 from NASA Science 3D Resources:
+- Both downloaded on 2026-12-11 from NASA Science 3D Resources:
   https://assets.science.nasa.gov/content/dam/science/cds/3d/resources/model/james-webb-space-telescope-%28b%29/James%20Webb%20Space%20Telescope%20%28B%29.glb
-- The page shows no copyright or third-party notice, so the NASA media usage guidelines below apply.
+  https://assets.science.nasa.gov/content/dam/science/cds/3d/resources/model/international-space-station-%28iss%29-%28b%29/International%20Space%20Station%20%28ISS%29%20%28B%29.glb
+- Neither page shows a copyright or third-party notice, so the NASA media usage guidelines below apply.
+- A Mars rover was looked for first for the AI Scientist section: "Mars 2020 Perseverance Rover" is 4.99 MB (over the 3 MB limit), and the Curiosity pages offer only 3D-printing files (STL) and zip archives, no .glb. So the ISS model is used.
 - The larger "James Webb Space Telescope (A)" model (4.7 MB) was not used because of its size. No TESS or Kepler model was found in NASA's 3D Resources.
-- The file uses Draco mesh compression. It is decoded by Google's Draco decoder (Apache-2.0), which ships with three.js; the build copies it in automatically (no extra install).
-- On screen the model turns once every 60 s (a still pose on phones and with "reduce motion"). The caption says "Illustration, not live data" and links to the NASA page.
+- Both files use Draco mesh compression. It is decoded by Google's Draco decoder (Apache-2.0), which ships with three.js; the build copies it in automatically (no extra install).
+- On screen each model turns once every 60 s (a still pose on phones and with "reduce motion"). Only the lighting and how shiny the surfaces look are set in code; shapes and colours are NASA's. One exception: the ISS file also contains a small stack of loose parts (the seven parts named `bendedtru*` and `pCylinder*`) floating far above the station, not attached to it. The page leaves them out so the station is centred; the file itself is unchanged. Each caption says "Illustration, not live data" and links to the NASA page.
 
 ## NASA media usage guidelines
 

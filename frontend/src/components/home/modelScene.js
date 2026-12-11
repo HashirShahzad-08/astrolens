@@ -1,6 +1,6 @@
-// The NASA 3D model of the James Webb Space Telescope, drawn with three.js (used by WebbModel.jsx).
-// This file, three.js and the model loaders are downloaded only when the Space Explorer section
-// on Home comes near the screen, as their own separate files.
+// A NASA 3D model, drawn with three.js (used by NasaModel.jsx; the models and their settings are
+// listed in nasaModels.js). This file, three.js and the model loaders are downloaded only when a
+// section with a model comes near the screen, as their own separate files.
 //
 // In simple words:
 //   - The model (a .glb file from NASA's 3D resources, in public/models/) is loaded, centred and
@@ -29,27 +29,36 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 
-const MODEL_URL = '/models/nasa-james-webb-space-telescope-b.glb'
 // The model is compressed with Draco. DRACOLoader brings its own decoder files (Vite copies them into the build).
 const SECONDS_PER_TURN = 60
 const FPS = 30
-const TILT = 0.35 // radians: a three-quarter view from slightly above
-const START_ANGLE = -0.6 // radians: a pleasant starting angle (also the still pose)
-const ZOOM = 1.18 // the model is drawn about 18% larger than a plain "fits at any angle" circle...
-const MARGIN = 1.02 // ...but never so large that any part leaves the frame (2% spare)
-const LOWER = 0.1 // move the model down by this share of its size, so the gold mirror sits near the middle
+const MARGIN = 1.02 // never so large that any part leaves the frame (2% spare)
 
-// Look of the surfaces (the model file itself is not changed; only how shiny each part is).
-// envMap = how strongly a part reflects the soft "studio" around it.
-const GOLD = { metalness: 1, roughness: 0.18, envMapIntensity: 1.7 } // mirror segments: glossy gold
-const SILVER = { metalness: 0.6, roughness: 0.3, envMapIntensity: 0.5 } // sunshield foil: faint sheen
-const OTHER = { envMapIntensity: 0.2 }
+// The default look. Each model can change any of these (see nasaModels.js).
+const DEFAULT_LOOK = {
+  tilt: 0.35, // radians: a three-quarter view from slightly above
+  startAngle: -0.6, // radians: the starting angle (also the still pose)
+  zoom: 1.18, // drawn this much larger than a plain "fits at any angle" circle, if it still fits
+  lower: 0, // move the model down by this share of its size
+  exposure: 0.7, // overall brightness (tone mapping keeps highlights from turning pure white)
+  fill: 0.6, // soft light from all around
+  key: 3, // warm main light from the upper left
+  rim: 2.4, // cool, slightly blue light on the shaded edge
+  // How shiny each part is: the first rule whose `match` fits the material's name wins.
+  // envMapIntensity = how strongly a part reflects the soft "studio" around it.
+  surfaces: [],
+  otherSurface: { envMapIntensity: 0.2 },
+  hide: null, // parts to leave out, by name (stray pieces in a model file)
+}
 
 // Builds the scene inside `holder` (a square box). Returns { destroy }.
+//   url      = the .glb file
+//   look     = framing and light settings (see DEFAULT_LOOK)
 //   still    = draw once in a fixed pose (no animation)
 //   onReady  = the model is loaded and the first frame is drawn
 //   onError  = something failed (download, WebGL, graphics card dropped the scene)
-export function createWebbScene(holder, { still = false, onReady, onError } = {}) {
+export function createModelScene(holder, { url, look: lookSettings, still = false, onReady, onError } = {}) {
+  const look = { ...DEFAULT_LOOK, ...lookSettings }
   const canvas = document.createElement('canvas')
   canvas.style.display = 'block'
   canvas.style.width = '100%'
@@ -61,12 +70,12 @@ export function createWebbScene(holder, { still = false, onReady, onError } = {}
   renderer.setClearColor(0x000000, 0)
   // Tone mapping softens the brightest highlights, so nothing turns pure white.
   renderer.toneMapping = ACESFilmicToneMapping
-  renderer.toneMappingExposure = 0.7
+  renderer.toneMappingExposure = look.exposure
 
   const scene = new Scene()
   const camera = new PerspectiveCamera(30, 1, 0.1, 100)
   const turntable = new Group() // turns around its vertical axis
-  turntable.rotation.x = TILT
+  turntable.rotation.x = look.tilt
   scene.add(turntable)
 
   // A soft, blurred "studio room" that shiny parts reflect (made in code, no image file).
@@ -79,11 +88,11 @@ export function createWebbScene(holder, { still = false, onReady, onError } = {}
 
   // Lighting: a gentle light from all around, a warm main light, a cool bluish rim light.
   // The lights stay still while the model turns, so the highlights glide across it.
-  scene.add(new HemisphereLight(0xffffff, 0x1a1a1a, 0.6))
-  const key = new DirectionalLight(0xfff4e6, 3)
+  scene.add(new HemisphereLight(0xffffff, 0x1a1a1a, look.fill))
+  const key = new DirectionalLight(0xfff4e6, look.key)
   key.position.set(-3, 4, 5)
   scene.add(key)
-  const rim = new DirectionalLight(0xa9c4ff, 2.4) // cool, slightly blue light on the shaded edge
+  const rim = new DirectionalLight(0xa9c4ff, look.rim) // cool, slightly blue light on the shaded edge
   rim.position.set(4, 1, -5)
   scene.add(rim)
 
@@ -155,7 +164,7 @@ export function createWebbScene(holder, { still = false, onReady, onError } = {}
   const loader = new GLTFLoader()
   loader.setDRACOLoader(draco)
   loader.load(
-    MODEL_URL,
+    url,
     (gltf) => {
       draco.dispose() // the decoder is no longer needed
       if (destroyed) {
@@ -163,7 +172,8 @@ export function createWebbScene(holder, { still = false, onReady, onError } = {}
         return
       }
       model = gltf.scene
-      setSurfaces(model)
+      removeParts(model, look.hide)
+      setSurfaces(model, look)
       // Centre the model on the turntable.
       const box = new Box3().setFromObject(model)
       const centre = box.getCenter(new Vector3())
@@ -171,17 +181,17 @@ export function createWebbScene(holder, { still = false, onReady, onError } = {}
       model.position.sub(centre)
       turntable.add(model)
       // Move the camera back until the model fits. The plain "fits inside a circle" distance,
-      // made ZOOM times closer, but never closer than what every angle of the turn needs
+      // made look.zoom times closer, but never closer than what every angle of the turn needs
       // (only the still pose when still), so no part is ever cut off.
-      const lift = LOWER * radius
+      const lift = look.lower * radius
       const circleDistance = (radius / Math.sin((camera.fov * Math.PI) / 360)) * 1.03
-      const angles = still ? [START_ANGLE] : Array.from({ length: 36 }, (_, i) => (i / 36) * 2 * Math.PI)
-      const distance = Math.max(circleDistance / ZOOM, neededDistance(turntable, angles, lift, camera.fov) * MARGIN)
+      const angles = still ? [look.startAngle] : Array.from({ length: 36 }, (_, i) => (i / 36) * 2 * Math.PI)
+      const distance = Math.max(circleDistance / look.zoom, neededDistance(turntable, angles, lift, camera.fov) * MARGIN)
       camera.position.set(0, lift, distance)
       camera.near = distance / 100
       camera.far = distance * 10
       camera.updateProjectionMatrix()
-      turntable.rotation.y = START_ANGLE
+      turntable.rotation.y = look.startAngle
       draw()
       onReady?.()
       update()
@@ -263,17 +273,26 @@ function neededDistance(turntable, angles, lift, fov) {
   return needed
 }
 
-// Makes the gold mirror glossy and the foil slightly silvery. Only how light reflects off the
-// surfaces changes; shapes and colours stay exactly as NASA made them.
-function setSurfaces(object) {
+// Leaves out the parts whose names match `pattern` (and frees their memory).
+function removeParts(object, pattern) {
+  if (!pattern) return
+  const parts = []
+  object.traverse((child) => child.isMesh && pattern.test(child.name) && parts.push(child))
+  for (const part of parts) {
+    part.removeFromParent()
+    part.geometry.dispose()
+  }
+}
+
+// Sets how shiny each part is (look.surfaces, then look.otherSurface). Only how light reflects
+// off the surfaces changes; shapes and colours stay exactly as NASA made them.
+function setSurfaces(object, look) {
   object.traverse((child) => {
     if (!child.isMesh) return
     for (const material of [child.material].flat()) {
       const name = material.name ?? ''
-      let look = OTHER
-      if (/gold|TopReflector/i.test(name) && !/edge/i.test(name)) look = GOLD
-      else if (/silver|foil|mirror|bronze|white|Default/i.test(name)) look = SILVER
-      Object.assign(material, look)
+      const rule = look.surfaces.find((r) => r.match.test(name) && !r.except?.test(name))
+      Object.assign(material, rule ? rule.set : look.otherSurface)
     }
   })
 }

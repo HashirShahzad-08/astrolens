@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMediaQuery } from '../../hooks/useMediaQuery.js'
 
-// The media of the Space Explorer section on Home: NASA's 3D model of the James Webb Space
-// Telescope, turning slowly (webbScene.js). Nothing heavy loads until the section comes near
-// the screen; then the 3D code, three.js and the model (about 1 MB) are downloaded.
+// A NASA 3D model turning slowly (drawn by modelScene.js), with its caption and credit.
+// Used on Home; the models and their settings are in nasaModels.js.
+// Nothing heavy loads until the section comes near the screen; then the 3D code, three.js and
+// the model file are downloaded.
 //   - Laptops and tablets: turns once every 60 s.
 //   - Phones and "reduce motion": the same model, drawn once in a still pose.
 //   - No WebGL, or the model fails to load: a short note with a link to NASA's model page
 //     (never an empty panel).
 // The caption and credit are always shown.
-
-const NASA_MODEL_PAGE = 'https://science.nasa.gov/3d-resources/james-webb-space-telescope-b/'
+//
+// Props: url (.glb file), name, note (one factual line), modelTitle and pageUrl (credit),
+// look (framing and light settings).
 
 function hasWebGL() {
   try {
@@ -22,7 +24,7 @@ function hasWebGL() {
   }
 }
 
-export function WebbModel() {
+export function NasaModel({ url, name, note, modelTitle, pageUrl, look }) {
   const boxRef = useRef(null)
   const holderRef = useRef(null)
   const phone = useMediaQuery('(max-width: 767px)')
@@ -33,7 +35,7 @@ export function WebbModel() {
   const [status, setStatus] = useState('loading') // 'loading' | 'ready' | 'failed'
   const failed = status === 'failed' || near === 'no-webgl'
 
-  // Start only when the box comes within 400 px of the screen.
+  // Start only when the box is (almost) on screen.
   useEffect(() => {
     const box = boxRef.current
     if (!box) return undefined
@@ -43,7 +45,7 @@ export function WebbModel() {
         observer.disconnect()
         setNear(hasWebGL() ? 'webgl' : 'no-webgl')
       },
-      { rootMargin: '400px 0px' },
+      { rootMargin: '50px 0px' }, // small, so two models never load at the same time
     )
     observer.observe(box)
     return () => observer.disconnect()
@@ -54,10 +56,12 @@ export function WebbModel() {
     if (near !== 'webgl') return undefined
     let cancelled = false
     let scene = null
-    import('./webbScene.js')
-      .then(({ createWebbScene }) => {
+    import('./modelScene.js')
+      .then(({ createModelScene }) => {
         if (cancelled || !holderRef.current) return
-        scene = createWebbScene(holderRef.current, {
+        scene = createModelScene(holderRef.current, {
+          url,
+          look,
           still,
           onReady: () => !cancelled && setStatus('ready'),
           onError: () => {
@@ -74,15 +78,17 @@ export function WebbModel() {
       scene?.destroy()
       scene = null
     }
-  }, [near, still])
+  }, [near, still, url, look])
 
   return (
     <figure className="flex flex-col items-center">
       <div
         ref={boxRef}
-        data-animation="nasa webb model"
+        data-animation="nasa 3d model"
+        data-model={name}
         data-status={failed ? 'failed' : status}
-        className="relative aspect-square w-[min(86vw,32rem)] lg:w-[min(100%,40rem,68svh)]">
+        className="relative aspect-square w-[min(86vw,32rem)] lg:w-[min(100%,40rem,68svh)]"
+      >
         <div
           ref={holderRef}
           className={`absolute inset-0 transition-opacity duration-700 ${status === 'ready' ? 'opacity-100' : 'opacity-0'}`}
@@ -95,18 +101,17 @@ export function WebbModel() {
         {failed && (
           <p className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8 text-center text-sm text-fg-muted">
             The 3D model cannot be shown on this device.
-            <a href={NASA_MODEL_PAGE} target="_blank" rel="noreferrer" className="caps text-[11px] text-fg underline underline-offset-4">
+            <a href={pageUrl} target="_blank" rel="noreferrer" className="caps text-[11px] text-fg underline underline-offset-4">
               View it on NASA Science
             </a>
           </p>
         )}
       </div>
       <figcaption className="mt-4 max-w-md text-center text-[12px] leading-relaxed text-fg-muted">
-        NASA 3D model of the James Webb Space Telescope. Webb studies exoplanets, including the light
-        that passes through some planets&rsquo; atmospheres. Illustration, not live data.
+        NASA 3D model of the {name}. {note} Illustration, not live data.
         <span className="mt-1 block font-mono text-[10px] text-fg-faint">
-          Model: &ldquo;James Webb Space Telescope (B)&rdquo; &middot;{' '}
-          <a href={NASA_MODEL_PAGE} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-fg">
+          Model: &ldquo;{modelTitle}&rdquo; &middot;{' '}
+          <a href={pageUrl} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-fg">
             NASA Science 3D Resources
           </a>{' '}
           &middot; NASA
