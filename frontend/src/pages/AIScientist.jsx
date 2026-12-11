@@ -8,7 +8,6 @@ import { SettingsPanel } from '../components/scientist/SettingsPanel.jsx'
 import { OutlineButton } from '../components/ui/OutlineButton.jsx'
 import { SavedNotice } from '../components/ui/SavedNotice.jsx'
 import { PageHeader } from '../components/ui/PageHeader.jsx'
-import { cn } from '../lib/cn.js'
 import { EXAMPLE_QUESTIONS } from '../lib/exampleQuestions.js'
 import { loadUserKey, saveUserKey } from '../lib/geminiKey.js'
 import { saveAiScientistReport } from '../lib/savedReports.js'
@@ -186,7 +185,7 @@ export default function AIScientist() {
         title="AI Scientist"
         line="Ask a research question and watch Gemini choose tools, query real databases and write a report with its sources."
         action={
-          <OutlineButton to="/" back>
+          <OutlineButton to="/" back variant="ghost">
             Back to home
           </OutlineButton>
         }
@@ -212,9 +211,9 @@ export default function AIScientist() {
             placeholder={inConversation ? 'Ask a follow-up in this conversation' : 'Ask about a planet, star or galaxy'}
             autoComplete="off"
             maxLength={1000}
-            className="h-12 w-full min-w-0 border border-hairline-strong bg-black/60 px-4 text-base text-fg backdrop-blur-sm transition-colors placeholder:text-fg-faint hover:border-white/60 focus:border-fg focus:outline-none sm:flex-1"
+            className="field h-12 w-full min-w-0 px-4 text-base backdrop-blur-sm sm:flex-1"
           />
-          <OutlineButton type="submit" disabled={!question.trim() || busy}>
+          <OutlineButton type="submit" variant="primary" disabled={!question.trim() || busy}>
             {busy ? 'Working…' : inConversation ? 'Ask follow-up' : 'Investigate'}
           </OutlineButton>
         </form>
@@ -228,7 +227,7 @@ export default function AIScientist() {
                 disabled={busy}
                 onClick={() => setQuestion(example.question)}
                 title={example.question}
-                className="caps border border-hairline-strong px-3 py-2 text-[10.5px] text-fg-muted transition-colors hover:border-fg hover:text-fg disabled:opacity-40"
+                className="caps btn btn-ghost px-3 text-[10.5px]"
               >
                 {example.label}
               </button>
@@ -241,7 +240,7 @@ export default function AIScientist() {
                 setTurns([])
                 setSessionId(null)
               }}
-              className="caps inline-flex items-center gap-2 border border-hairline-strong px-3 py-2 text-[10.5px] text-fg-muted transition-colors hover:border-fg hover:text-fg disabled:opacity-40"
+              className="caps btn btn-ghost px-3 text-[10.5px]"
             >
               <RotateCcw aria-hidden="true" className="size-3.5" />
               New conversation
@@ -261,10 +260,7 @@ export default function AIScientist() {
               aria-expanded={showSettings}
               aria-controls="ai-settings"
               onClick={() => setShowSettings((value) => !value)}
-              className={cn(
-                'caps inline-flex items-center gap-2 border px-3 py-2 text-[10.5px] transition-colors hover:border-fg hover:text-fg',
-                showSettings ? 'border-fg text-fg' : 'border-hairline-strong text-fg-muted',
-              )}
+              className="caps btn btn-ghost px-3 text-[10.5px]"
             >
               <KeyRound aria-hidden="true" className="size-3.5" />
               Settings

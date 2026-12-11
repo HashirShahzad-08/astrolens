@@ -3,7 +3,7 @@ import { ClipboardCopy, Download, Printer } from 'lucide-react'
 import { buildMarkdown, downloadText, markdownFileName, summaryText } from '../../lib/reportMarkdown.js'
 
 const BUTTON =
-  'caps inline-flex min-h-10 items-center gap-2 border border-hairline-strong px-3.5 text-[10.5px] text-fg transition-colors hover:border-fg hover:bg-white/10'
+  'caps btn btn-secondary px-3.5 text-[10.5px]'
 
 // Copy text to the clipboard; older browsers (or blocked clipboard access) use a hidden text box.
 async function copyText(text) {
@@ -40,7 +40,7 @@ export function ExportBar({ record }) {
   }
 
   return (
-    <div className="border border-hairline bg-black/70 p-3 sm:p-4">
+    <div className="panel p-3 sm:p-4">
       <div className="flex flex-wrap gap-2">
         <button type="button" onClick={() => downloadText(markdownFileName(record), buildMarkdown(record))} className={BUTTON}>
           <Download aria-hidden="true" className="size-3.5" />

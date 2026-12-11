@@ -23,18 +23,18 @@ export function SettingsPanel({
   }
 
   return (
-    <div id="ai-settings" className="grid gap-6 border border-hairline bg-black/70 p-4 sm:p-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+    <div id="ai-settings" className="panel grid gap-6 p-4 sm:p-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
       <form onSubmit={save}>
         <label htmlFor="gemini-key" className="caps text-[11px] text-fg-muted">
           Your own Gemini API key (optional)
         </label>
         {userKey ? (
           <div className="mt-3 flex flex-wrap items-center gap-3">
-            <span className="border border-fg/60 px-3 py-2 font-mono text-xs text-fg">Your key is saved in this tab</span>
+            <span className="tag px-3 py-2 font-mono text-xs text-fg">Your key is saved in this tab</span>
             <button
               type="button"
               onClick={() => onSaveKey('')}
-              className="caps border border-hairline-strong px-3 py-2 text-[10.5px] text-fg-muted transition-colors hover:border-fg hover:text-fg"
+              className="caps btn btn-secondary px-3 text-[10.5px]"
             >
               Remove key
             </button>
@@ -50,7 +50,7 @@ export function SettingsPanel({
                 placeholder="Paste your key"
                 autoComplete="off"
                 spellCheck="false"
-                className="h-11 w-full border border-hairline-strong bg-black px-3 pr-10 font-mono text-sm text-fg placeholder:text-fg-faint focus:border-fg focus:outline-none"
+                className="field h-11 w-full px-3 pr-10 font-mono text-sm"
               />
               <button
                 type="button"
@@ -64,7 +64,7 @@ export function SettingsPanel({
             <button
               type="submit"
               disabled={!draft.trim()}
-              className="caps h-11 border border-fg px-4 text-[10.5px] text-fg transition-colors hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-40"
+              className="caps btn btn-primary h-11 px-4 text-[10.5px]"
             >
               Save
             </button>

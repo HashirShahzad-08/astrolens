@@ -343,5 +343,21 @@ async def fake_image_analyze(file: UploadFile = File(...), object_name: str | No
     }
 
 
+@app.get("/api/exoplanets/search")
+def exoplanets_search():
+    """FAKE search results for the Space Explorer page (UI test only): made-up planets, all named FAKE.
+    Any filter values are ignored; the same FAKE rows come back every time."""
+    from tools.exoplanets import UNITS  # column units only (no network)
+
+    planets = [
+        fake_planet("FAKE-PLANET-1 b", 1.02, 4.1, 1.1, "measured mass", "Mass", 288),
+        fake_planet("FAKE-PLANET-2 c", 0.87, 12.35, None, None, None, None),
+        fake_planet("FAKE-PLANET-3 d", 1.31, None, 2.4, "estimated from radius", "Mass (estimated)", 410),
+        fake_planet("FAKE-PLANET-4 e", 2.6, 31.0, 7.9, "measured mass", "Mass", 350),
+    ]
+    return {"planets": planets, "count": len(planets), "total_matches": len(planets), "sort_by": "pl_name",
+            "sort_note": "FAKE DATA, UI TEST ONLY: these planets are made up.", "units": UNITS, "source": FAKE_SOURCE}
+
+
 print("FAKE DATA, UI TEST ONLY: fake agent server on http://127.0.0.1:%d (Ctrl+C to stop)" % PORT)
 uvicorn.run(app, host="127.0.0.1", port=PORT)

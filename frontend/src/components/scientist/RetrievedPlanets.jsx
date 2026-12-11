@@ -9,7 +9,7 @@ import { MassTag, TextValue, Value } from '../explorer/Values.jsx'
 export function RetrievedPlanets({ planets }) {
   return (
     <div className="space-y-6">
-      <div className="overflow-x-auto border border-hairline">
+      <div className="box overflow-x-auto">
         <table className="w-full min-w-[640px] border-collapse text-left text-sm">
           <thead>
             <tr className="border-b border-hairline-strong">
@@ -89,7 +89,7 @@ function SourceChip({ planet }) {
   const label = planet.callIds.join(', ')
   const title = `Retrieved in ${label}${planet.source?.name ? ` from ${planet.source.name}` : ''}`
   const className =
-    'inline-flex items-center gap-1.5 border border-fg/60 bg-white/[0.06] px-2 py-1 font-mono text-[10.5px] whitespace-nowrap text-fg'
+    'pill inline-flex items-center gap-1.5 border border-transparent bg-white/[0.13] px-2 py-1 font-mono text-[10.5px] whitespace-nowrap text-fg'
   const content = (
     <>
       <Database aria-hidden="true" className="size-3 shrink-0" />

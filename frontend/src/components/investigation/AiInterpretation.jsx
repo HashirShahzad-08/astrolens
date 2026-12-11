@@ -10,7 +10,7 @@ const LEVELS = ['low', 'medium', 'high']
 // readOnly (Report page): Gemini's question is shown as text, without the answer form.
 export function AiInterpretation({ ai, objectNameFromUser, busy, onAnswer, readOnly = false }) {
   return (
-    <section aria-labelledby="ai-title" className="border border-dashed border-fg/30 bg-black/70 p-4 sm:p-6">
+    <section aria-labelledby="ai-title" className="panel border-dashed border-fg/30 p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="ai-title" className="sr-only">
           AI interpretation
@@ -18,7 +18,7 @@ export function AiInterpretation({ ai, objectNameFromUser, busy, onAnswer, readO
         <AIInterpretationChip />
         <span className="flex flex-wrap items-center gap-2 font-mono text-[10.5px] text-fg-faint">
           {ai.cached && (
-            <span className="inline-flex items-center gap-1.5 border border-hairline-strong px-2 py-1 tracking-[0.08em] text-fg-muted uppercase">
+            <span className="tag px-2 py-1 tracking-[0.08em] text-fg-muted uppercase">
               <History aria-hidden="true" className="size-3" />
               Cached, no new Gemini call
             </span>
@@ -35,7 +35,7 @@ export function AiInterpretation({ ai, objectNameFromUser, busy, onAnswer, readO
 
       {ai.needs_user_input &&
         (readOnly ? (
-          <p className="mt-5 flex gap-2 border border-hairline-strong p-3 text-sm leading-relaxed text-fg-muted">
+          <p className="box mt-5 flex gap-2 p-3 text-sm leading-relaxed text-fg-muted">
             <CircleHelp aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
             Gemini asked: {ai.question_for_user || 'the object’s name or where the image comes from.'}
           </p>
@@ -95,7 +95,7 @@ function ConfidenceMeter({ level, fromGemini }) {
       <div className="mt-3 grid grid-cols-3 gap-1.5" role="meter" aria-valuemin={1} aria-valuemax={3} aria-valuenow={index + 1} aria-valuetext={level} aria-label="Identification confidence">
         {LEVELS.map((name, position) => (
           <div key={name}>
-            <div className={cn('h-2', position <= index ? 'bg-fg' : 'border border-hairline-strong')} />
+            <div className={cn('h-2 rounded-full', position <= index ? 'bg-fg' : 'bg-white/15')} />
             <p className={cn('mt-1.5 font-mono text-[10px] uppercase', position === index ? 'text-fg' : 'text-fg-faint')}>{name}</p>
           </div>
         ))}
@@ -119,7 +119,7 @@ function NeedsInput({ question, previous, busy, onAnswer }) {
         event.preventDefault()
         if (answer.trim()) onAnswer(answer.trim())
       }}
-      className="mt-5 border border-fg/60 bg-white/[0.04] p-4"
+      className="box mt-5 p-4"
     >
       <p className="flex gap-2 text-sm leading-relaxed text-fg">
         <CircleHelp aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
@@ -137,12 +137,12 @@ function NeedsInput({ question, previous, busy, onAnswer }) {
           onChange={(event) => setAnswer(event.target.value)}
           placeholder="e.g. M 42, or “Hubble, 2006”"
           autoComplete="off"
-          className="h-11 min-w-0 flex-1 border border-hairline-strong bg-black px-3 text-sm text-fg placeholder:text-fg-faint focus:border-fg focus:outline-none"
+          className="field h-11 min-w-0 flex-1 px-3 text-sm"
         />
         <button
           type="submit"
           disabled={!answer.trim() || busy}
-          className="caps h-11 border border-fg px-5 text-[10.5px] text-fg transition-colors hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-40"
+          className="caps btn btn-primary h-11 px-5 text-[10.5px]"
         >
           Analyze again
         </button>

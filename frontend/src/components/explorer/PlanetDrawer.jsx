@@ -81,7 +81,7 @@ export function PlanetDrawer({ name, onClose }) {
   return createPortal(
     <div className="fixed inset-0 z-[60]" role="dialog" aria-modal="true" aria-labelledby="planet-title">
       <button type="button" aria-label="Close the planet details" onClick={onClose} className="absolute inset-0 bg-black/70" />
-      <aside className="absolute inset-y-0 right-0 flex w-full max-w-[460px] flex-col border-l border-hairline-strong bg-ink-950">
+      <aside className="absolute inset-y-0 right-0 flex w-full max-w-[460px] flex-col bg-ink-900 sm:rounded-l-soft">
         <header className="flex items-start justify-between gap-4 border-b border-hairline px-5 py-4">
           <div>
             <p className="caps text-[10.5px] text-fg-faint">Planet details</p>
@@ -89,7 +89,7 @@ export function PlanetDrawer({ name, onClose }) {
               {name}
             </h2>
           </div>
-          <button ref={closeRef} type="button" onClick={onClose} aria-label="Close" className="border border-hairline-strong p-2 text-fg-muted hover:border-fg hover:text-fg">
+          <button ref={closeRef} type="button" onClick={onClose} aria-label="Close" className="btn btn-ghost size-10 px-0">
             <X className="size-4" />
           </button>
         </header>
@@ -104,7 +104,7 @@ export function PlanetDrawer({ name, onClose }) {
           )}
 
           {current.error && (
-            <p role="alert" className="flex gap-2 border border-warn-400/40 bg-warn-400/[0.06] p-3 text-sm leading-relaxed text-warn-200">
+            <p role="alert" className="notice-warn flex gap-2 p-3 text-sm leading-relaxed text-warn-200">
               <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warn-300" />
               {current.error}
             </p>

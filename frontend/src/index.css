@@ -32,11 +32,20 @@
   /* ---------- Text ---------- */
   --color-fg: #ffffff; /* main text */
   --color-fg-muted: #bdbdbd; /* secondary text (light grey) */
-  --color-fg-faint: #7d7d7d; /* captions, hints */
+  --color-fg-faint: #999999; /* captions, hints, placeholders (4.5:1 or better on every soft fill, also when fills are stacked) */
 
-  /* ---------- Lines (thin 1px borders) ---------- */
-  --color-hairline: rgb(255 255 255 / 0.12);
-  --color-hairline-strong: rgb(255 255 255 / 0.35);
+  /* ---------- Lines: only faint dividers between rows and sections (no boxes) ---------- */
+  --color-hairline: rgb(255 255 255 / 0.08);
+  --color-hairline-strong: rgb(255 255 255 / 0.18); /* table header line, dashed drop zone */
+
+  /* ---------- Soft look: fills and corners instead of outlines (see "SOFT LOOK" below) ---------- */
+  --radius-soft: 0.75rem; /* 12 px corners: rounded-soft */
+  --color-panel: rgb(14 14 14 / 0.82); /* page panels and cards: hides the stars behind text */
+  --color-surface: rgb(255 255 255 / 0.06); /* controls and boxes inside a panel */
+  --color-surface-hover: rgb(255 255 255 / 0.11);
+  --color-surface-active: rgb(255 255 255 / 0.18); /* pressed toggle, open settings */
+  --color-warn-fill: rgb(240 177 74 / 0.1); /* amber tint for warnings */
+  --color-focus: rgb(255 255 255 / 0.75); /* keyboard focus ring */
 
   /* ---------- Amber: ONLY for warnings and "unavailable" ---------- */
   --color-warn-200: #fde4b0;
@@ -123,8 +132,8 @@
   }
 
   :focus-visible {
-    outline: 2px solid var(--color-fg);
-    outline-offset: 3px;
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
   }
 }
 
@@ -136,6 +145,149 @@
   line-height: 1;
   text-transform: uppercase;
   letter-spacing: 0.18em;
+}
+
+/* =====================================================================
+   SOFT LOOK, shared by every page (the Home hero controls are the reference).
+   No hard square outlines: translucent white fills on black, 12 px corners,
+   a brighter fill on hover and a clear focus ring for keyboard users.
+   They live in the "components" layer, so a plain Tailwind class next to one
+   (px-0, h-12, border-dashed...) always wins over it.
+   Each class keeps a 1px TRANSPARENT border. It cannot be seen on screen, but
+   the print rules below colour every border grey, so on paper the boxes,
+   buttons and labels still have outlines (and square corners).
+     panel        a page section or card (dark, nearly opaque)
+     box          a smaller box inside a panel (light fill)
+     notice-warn  a warning box (amber tint; text colour set where it is used)
+     field        text input, number input, select
+     btn          + btn-primary (solid white) | btn-secondary (soft fill) |
+                    btn-ghost (fill only on hover) | btn-warn (amber)
+     tag          a small pill label; a button or link tag brightens on hover
+     pill         round ends only (for labels that set their own colours)
+   ===================================================================== */
+@layer components {
+  .panel {
+    border: 1px solid transparent;
+    border-radius: var(--radius-soft);
+    background-color: var(--color-panel);
+  }
+  .box {
+    border: 1px solid transparent;
+    border-radius: var(--radius-soft);
+    background-color: var(--color-surface);
+  }
+  .notice-warn {
+    border: 1px solid transparent;
+    border-radius: var(--radius-soft);
+    background-color: var(--color-warn-fill);
+  }
+  .field {
+    border: 1px solid transparent;
+    border-radius: var(--radius-soft);
+    background-color: var(--color-surface);
+    color: var(--color-fg);
+    transition:
+      background-color 0.2s,
+      box-shadow 0.2s;
+    &::placeholder {
+      color: var(--color-fg-faint);
+    }
+    &:hover:not(:disabled) {
+      background-color: var(--color-surface-hover);
+    }
+    &:focus,
+    &:focus-visible {
+      outline: none;
+      box-shadow: 0 0 0 2px var(--color-focus);
+    }
+    &:disabled {
+      cursor: not-allowed;
+      opacity: 0.55;
+    }
+    &[aria-invalid="true"] {
+      background-color: var(--color-warn-fill);
+      box-shadow: inset 0 0 0 1px rgb(240 177 74 / 0.6);
+    }
+  }
+  .btn {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.5rem; /* 40 px: comfortable to tap on phones */
+    padding-inline: 0.875rem;
+    border: 1px solid transparent;
+    border-radius: var(--radius-soft);
+    cursor: pointer;
+    transition:
+      background-color 0.2s,
+      color 0.2s;
+    &:disabled,
+    &[aria-disabled="true"] {
+      cursor: not-allowed;
+      opacity: 0.5;
+    }
+  }
+  .btn-primary {
+    background-color: var(--color-fg);
+    color: var(--color-ink-950);
+    &:hover:not(:disabled) {
+      background-color: #d9d9d9;
+    }
+  }
+  .btn-secondary {
+    background-color: var(--color-surface);
+    color: var(--color-fg);
+    &:hover:not(:disabled) {
+      background-color: var(--color-surface-hover);
+    }
+    &[aria-pressed="true"],
+    &[aria-expanded="true"] {
+      background-color: var(--color-surface-active);
+    }
+  }
+  .btn-ghost {
+    background-color: transparent;
+    color: var(--color-fg-muted);
+    &:hover:not(:disabled) {
+      background-color: var(--color-surface);
+      color: var(--color-fg);
+    }
+    &[aria-pressed="true"],
+    &[aria-expanded="true"] {
+      background-color: var(--color-surface-active);
+      color: var(--color-fg);
+    }
+  }
+  .btn-warn {
+    background-color: var(--color-warn-fill);
+    color: var(--color-warn-300);
+    &:hover:not(:disabled) {
+      background-color: rgb(240 177 74 / 0.2);
+    }
+  }
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.25rem 0.625rem;
+    border: 1px solid transparent;
+    border-radius: 9999px;
+    background-color: var(--color-surface);
+    &:is(a, button) {
+      transition:
+        background-color 0.2s,
+        color 0.2s;
+    }
+    &:is(a, button):hover:not(:disabled) {
+      background-color: var(--color-surface-hover);
+      color: var(--color-fg);
+    }
+  }
+  .pill {
+    border-radius: 9999px;
+  }
 }
 
 /* ---------- Respect "reduce motion" in the operating system ---------- */
@@ -186,6 +338,11 @@
   .report-document {
     border: 0 !important;
     padding: 0 !important;
+  }
+  /* The soft look stays on screen: on paper, boxes and labels get square corners
+     (their grey borders come from the border-color rule above). */
+  .app-shell :is(.panel, .box, .notice-warn, .field, .btn, .tag, .pill, .rounded-soft) {
+    border-radius: 0 !important;
   }
   a {
     text-decoration: underline;
@@ -333,7 +490,7 @@
   --chart-3: #7d7d7d;
   --chart-4: #4a4a4a;
   --chart-5: #2a2a2a;
-  --radius: 0rem; /* square corners */
+  --radius: 0.75rem; /* soft 12 px corners, same as --radius-soft */
   --sidebar: var(--color-ink-900);
   --sidebar-foreground: var(--color-fg);
   --sidebar-primary: var(--color-fg);

@@ -20,7 +20,7 @@ function PlanetTooltip({ active, payload }) {
   if (!active || !payload?.length) return null
   const planet = payload[0].payload
   return (
-    <div className="border border-hairline-strong bg-black px-3 py-2 text-xs">
+    <div className="rounded-soft border border-transparent bg-ink-800 px-3 py-2 text-xs">
       <p className="font-medium text-fg">{planet.pl_name}</p>
       <p className="mt-1 font-mono text-fg-muted">radius {formatNumber(planet.pl_rade)} Earth radii</p>
       <p className="font-mono text-fg-muted">period {formatNumber(planet.pl_orbper, 4)} days</p>

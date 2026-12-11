@@ -3,7 +3,7 @@ import { cn } from '../../lib/cn.js'
 import { LIMIT_OPTIONS, PRESETS, RANGES, SORT_OPTIONS } from '../../lib/explorerFilters.js'
 
 const INPUT =
-  'h-10 w-full min-w-0 border bg-black px-3 font-mono text-sm text-fg placeholder:text-fg-faint focus:border-fg focus:outline-none'
+  'field h-10 w-full min-w-0 px-3 font-mono text-sm'
 
 export function ExplorerFilters({ filters, problems, busy, onChange, onSearch, onPreset }) {
   const messages = [...new Set(Object.values(problems))]
@@ -14,7 +14,7 @@ export function ExplorerFilters({ filters, problems, busy, onChange, onSearch, o
         event.preventDefault()
         onSearch()
       }}
-      className="border border-hairline bg-black/70 p-4 sm:p-6"
+      className="panel p-4 sm:p-6"
       noValidate
     >
       <div className="flex flex-wrap items-center gap-2">
@@ -25,7 +25,7 @@ export function ExplorerFilters({ filters, problems, busy, onChange, onSearch, o
             type="button"
             disabled={busy}
             onClick={() => onPreset(preset)}
-            className="caps border border-hairline-strong px-3 py-2 text-[10.5px] text-fg-muted transition-colors hover:border-fg hover:text-fg disabled:opacity-40"
+            className="caps btn btn-secondary px-3 text-[10.5px]"
           >
             {preset.label}
           </button>
@@ -51,7 +51,7 @@ export function ExplorerFilters({ filters, problems, busy, onChange, onSearch, o
                   placeholder={index === 0 ? 'min' : 'max'}
                   value={filters[field]}
                   onChange={(event) => onChange(field, event.target.value)}
-                  className={cn(INPUT, problems[field] ? 'border-warn-400' : 'border-hairline-strong')}
+                  className={INPUT}
                 />
               ))}
             </div>
@@ -69,7 +69,8 @@ export function ExplorerFilters({ filters, problems, busy, onChange, onSearch, o
             maxLength={100}
             value={filters.host_star}
             onChange={(event) => onChange('host_star', event.target.value)}
-            className={cn(INPUT, problems.host_star ? 'border-warn-400' : 'border-hairline-strong')}
+            aria-invalid={Boolean(problems.host_star)}
+            className={INPUT}
           />
         </div>
       </div>
@@ -83,7 +84,7 @@ export function ExplorerFilters({ filters, problems, busy, onChange, onSearch, o
             id="sort-by"
             value={filters.sort_by}
             onChange={(event) => onChange('sort_by', event.target.value)}
-            className={cn(INPUT, 'border-hairline-strong font-sans')}
+            className={cn(INPUT, 'font-sans')}
           >
             {SORT_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>
@@ -95,19 +96,14 @@ export function ExplorerFilters({ filters, problems, busy, onChange, onSearch, o
 
         <fieldset>
           <legend className="mb-2 text-sm text-fg-muted">Show</legend>
-          <div className="flex">
+          <div className="flex gap-1">
             {LIMIT_OPTIONS.map((limit) => (
               <button
                 key={limit}
                 type="button"
                 aria-pressed={filters.limit === limit}
                 onClick={() => onChange('limit', limit)}
-                className={cn(
-                  '-ml-px h-10 w-12 border font-mono text-sm transition-colors first:ml-0',
-                  filters.limit === limit
-                    ? 'relative z-10 border-fg bg-white/10 text-fg'
-                    : 'border-hairline-strong text-fg-muted hover:text-fg',
-                )}
+                className="btn btn-secondary w-12 px-0 font-mono text-sm"
               >
                 {limit}
               </button>
@@ -118,7 +114,7 @@ export function ExplorerFilters({ filters, problems, busy, onChange, onSearch, o
         <button
           type="submit"
           disabled={busy}
-          className="caps ml-auto inline-flex h-12 items-center gap-3 border border-fg bg-black/35 px-6 text-fg transition-colors hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-40"
+          className="caps btn btn-primary ml-auto h-12 gap-3 px-6"
         >
           <Search aria-hidden="true" className="size-4" strokeWidth={1.5} />
           {busy ? 'Searching…' : 'Search'}
@@ -126,7 +122,7 @@ export function ExplorerFilters({ filters, problems, busy, onChange, onSearch, o
       </div>
 
       {messages.length > 0 && (
-        <ul role="alert" className="mt-5 space-y-1.5 border border-warn-400/40 bg-warn-400/[0.06] p-3">
+        <ul role="alert" className="notice-warn mt-5 space-y-1.5 p-3">
           {messages.map((message) => (
             <li key={message} className="flex items-start gap-2 text-sm text-warn-200">
               <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warn-300" />

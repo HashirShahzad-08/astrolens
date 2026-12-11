@@ -47,7 +47,7 @@ export function PlanetTable({ planets, loading, selected, maxSelected, onToggle,
 
   return (
     // On phones the table scrolls sideways inside this box (the page itself does not).
-    <div className="overflow-x-auto border border-hairline bg-black/70">
+    <div className="panel overflow-x-auto">
       <table className="w-full min-w-[1080px] border-collapse text-left text-sm">
         <thead>
           <tr className="border-b border-hairline-strong">

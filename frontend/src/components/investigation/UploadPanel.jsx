@@ -41,7 +41,7 @@ export function UploadPanel({
           event.preventDefault()
           onAnalyze()
         }}
-        className="border border-hairline bg-black/70 p-4 sm:p-6"
+        className="panel p-4 sm:p-6"
       >
         {/* ---------- drop zone / preview ---------- */}
         <div
@@ -52,9 +52,9 @@ export function UploadPanel({
           onDragLeave={() => setDragging(false)}
           onDrop={drop}
           className={cn(
-            'relative border border-dashed transition-colors',
-            dragging ? 'border-fg bg-white/[0.06]' : 'border-hairline-strong',
-            fileProblem && 'border-warn-400',
+            'relative rounded-soft border border-dashed transition-colors',
+            dragging ? 'border-fg/60 bg-white/[0.08]' : 'border-hairline-strong bg-white/[0.03]',
+            fileProblem && 'border-warn-400/70',
           )}
         >
           <input
@@ -83,7 +83,7 @@ export function UploadPanel({
                 <label
                   htmlFor="image-file"
                   className={cn(
-                    'caps cursor-pointer border border-hairline-strong px-3 py-2 text-[10.5px] text-fg-muted transition-colors hover:border-fg hover:text-fg',
+                    'caps btn btn-secondary px-3 text-[10.5px]',
                     busy && 'pointer-events-none opacity-40',
                   )}
                 >
@@ -123,7 +123,7 @@ export function UploadPanel({
           onChange={(event) => onObjectName(event.target.value)}
           placeholder="Leave empty if you are not sure"
           autoComplete="off"
-          className="mt-2 h-11 w-full border border-hairline-strong bg-black px-3 text-sm text-fg placeholder:text-fg-faint focus:border-fg focus:outline-none disabled:opacity-50"
+          className="field mt-2 h-11 w-full px-3 text-sm"
         />
         <p className="mt-2 text-xs leading-relaxed text-fg-faint">
           A name you type is treated as your claim, not as a fact: it is looked up in SIMBAD, and Gemini says whether
@@ -134,7 +134,7 @@ export function UploadPanel({
           <button
             type="submit"
             disabled={!file || busy || Boolean(fileProblem)}
-            className="caps inline-flex h-12 items-center gap-3 border border-fg bg-black/35 px-6 text-fg transition-colors hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-40"
+            className="caps btn btn-primary h-12 gap-3 px-6"
           >
             <ScanSearch aria-hidden="true" className="size-4" strokeWidth={1.5} />
             {busy ? 'Analysing…' : 'Analyze'}
@@ -151,10 +151,7 @@ export function UploadPanel({
             aria-expanded={showSettings}
             aria-controls="ai-settings"
             onClick={onToggleSettings}
-            className={cn(
-              'caps ml-auto inline-flex items-center gap-2 border px-3 py-2 text-[10.5px] transition-colors hover:border-fg hover:text-fg',
-              showSettings ? 'border-fg text-fg' : 'border-hairline-strong text-fg-muted',
-            )}
+            className="caps btn btn-ghost ml-auto px-3 text-[10.5px]"
           >
             <KeyRound aria-hidden="true" className="size-3.5" />
             Settings

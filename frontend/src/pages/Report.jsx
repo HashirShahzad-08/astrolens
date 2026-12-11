@@ -59,7 +59,7 @@ export default function Report() {
           title="Report"
           line="Finished research from the AI Scientist and Image Investigation, as one document you can read, download or print."
           action={
-            <OutlineButton to="/" back>
+            <OutlineButton to="/" back variant="ghost">
               Back to home
             </OutlineButton>
           }
@@ -68,7 +68,7 @@ export default function Report() {
 
       <div className="mx-auto w-full max-w-content px-gutter pt-12 pb-24 sm:pt-16 print:max-w-none print:p-0">
         {problem && (
-          <p role="alert" className="mb-6 border border-warn-400/50 bg-warn-400/[0.07] p-3 text-sm text-warn-200 print:hidden">
+          <p role="alert" className="notice-warn mb-6 p-3 text-sm text-warn-200 print:hidden">
             {problem}
           </p>
         )}
@@ -102,7 +102,7 @@ export default function Report() {
 
 function EmptyState() {
   return (
-    <div className="max-w-2xl border border-hairline bg-black/70 p-6 sm:p-8">
+    <div className="panel max-w-2xl p-6 sm:p-8">
       <h2 className="font-display text-xl font-bold tracking-[0.04em] uppercase">No saved reports yet</h2>
       <p className="mt-3 leading-relaxed text-fg-muted">
         Every report from the AI Scientist and every Image Investigation result is saved here automatically, in this

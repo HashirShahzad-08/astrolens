@@ -14,7 +14,7 @@ export function ReportDocument({ record }) {
   const isImage = record.type === 'image'
   const turns = record.turns ?? []
   return (
-    <article className="report-document border border-hairline bg-black/70 p-4 sm:p-8">
+    <article className="report-document panel p-4 sm:p-8">
       <p className="caps text-[10.5px] text-fg-faint">{isImage ? 'Image Investigation' : 'AI Scientist'} report</p>
       <h2 className="mt-2 font-display text-[clamp(1.6rem,3.5vw,2.4rem)] leading-tight font-bold tracking-[0.03em] uppercase">
         {recordTitle(record)}
@@ -83,7 +83,7 @@ export function ReportDocument({ record }) {
 
 function HowToRead({ isImage }) {
   return (
-    <aside aria-label="How to read this report" className="avoid-break mt-6 border border-hairline-strong bg-white/[0.03] p-4">
+    <aside aria-label="How to read this report" className="avoid-break box mt-6 p-4">
       <h3 className="caps text-[10.5px] text-fg-muted">How to read this report</h3>
       <dl className="mt-3 space-y-2 text-sm leading-relaxed">
         {HOW_TO_READ.map(([label, text]) => {

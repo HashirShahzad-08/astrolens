@@ -31,7 +31,7 @@ export function ComparePanel({ selected, maxSelected, onRemove, onClear, onOpen 
   const data = upToDate ? result.data : null
 
   return (
-    <section aria-labelledby="compare-title" className="border border-hairline bg-black/70 p-4 sm:p-6">
+    <section aria-labelledby="compare-title" className="panel p-4 sm:p-6">
       <div className="flex items-center justify-between gap-3">
         <h2 id="compare-title" className="caps text-[11px] text-fg-muted">
           Compare planets
@@ -49,7 +49,7 @@ export function ComparePanel({ selected, maxSelected, onRemove, onClear, onOpen 
       ) : (
         <div className="mt-4 flex flex-wrap gap-2">
           {selected.map((name) => (
-            <span key={name} className="inline-flex items-center gap-1 border border-fg/50 py-1 pr-1 pl-2.5 text-sm">
+            <span key={name} className="tag gap-1 py-1 pr-1 pl-2.5 text-sm">
               {name}
               <button
                 type="button"
@@ -69,7 +69,7 @@ export function ComparePanel({ selected, maxSelected, onRemove, onClear, onOpen 
           type="button"
           onClick={compare}
           disabled={selected.length < 2 || loading || upToDate}
-          className="caps inline-flex h-11 items-center gap-2 border border-fg px-5 text-[11px] text-fg transition-colors hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-40"
+          className="caps btn btn-primary h-11 px-5 text-[11px]"
         >
           <Scale aria-hidden="true" className="size-4" strokeWidth={1.5} />
           {loading ? 'Comparing…' : upToDate ? 'Compared' : `Compare ${selected.length >= 2 ? selected.length : ''} planets`}
@@ -86,7 +86,7 @@ export function ComparePanel({ selected, maxSelected, onRemove, onClear, onOpen 
       </div>
 
       {error && (
-        <p role="alert" className="mt-4 flex gap-2 border border-warn-400/40 bg-warn-400/[0.06] p-3 text-sm text-warn-200">
+        <p role="alert" className="notice-warn mt-4 flex gap-2 p-3 text-sm text-warn-200">
           <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warn-300" />
           {error}
         </p>
@@ -112,7 +112,7 @@ function CompareResult({ data, onOpen }) {
             <li key={planet.pl_name} className="flex gap-4 py-3.5">
               <span
                 title="Rank by closeness to 1 Earth radius"
-                className="flex size-8 shrink-0 items-center justify-center border border-hairline-strong font-mono text-sm"
+                className="tag size-8 shrink-0 justify-center p-0 font-mono text-sm"
               >
                 {planet.comparison.rank_by_earth_radius_closeness ?? '–'}
               </span>
@@ -158,7 +158,7 @@ function CompareResult({ data, onOpen }) {
       )}
 
       {data.ties?.map((tie) => (
-        <p key={tie.planets.join()} className="border border-hairline-strong p-3 text-sm leading-relaxed text-fg-muted">
+        <p key={tie.planets.join()} className="box p-3 text-sm leading-relaxed text-fg-muted">
           <span className="font-medium text-fg">Exact tie: {tie.planets.join(' and ')}</span> (radii{' '}
           {tie.radii.join(' and ')} Earth radii). {tie.note}
         </p>
@@ -166,7 +166,7 @@ function CompareResult({ data, onOpen }) {
 
       {[...(data.mass_notes ?? []), ...(data.not_found?.length ? [`Not found in the archive: ${data.not_found.join(', ')}.`] : [])].map(
         (note) => (
-          <p key={note} className="flex gap-2 border border-warn-400/40 bg-warn-400/[0.06] p-3 text-sm leading-relaxed text-warn-200">
+          <p key={note} className="notice-warn flex gap-2 p-3 text-sm leading-relaxed text-warn-200">
             <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warn-300" />
             {note}
           </p>

@@ -143,7 +143,7 @@ export default function ImageInvestigation() {
         title="Image Investigation"
         line="Upload a sky photo: Gemini describes what it sees, then AstroLens looks the object up in SIMBAD and the NASA Image Library."
         action={
-          <OutlineButton to="/" back>
+          <OutlineButton to="/" back variant="ghost">
             Back to home
           </OutlineButton>
         }
@@ -207,7 +207,7 @@ export default function ImageInvestigation() {
 function ErrorBox({ error, onOpenSettings }) {
   const [title, hint] = ERROR_TEXT[error.kind]
   return (
-    <div role="alert" className="border border-warn-400/50 bg-warn-400/[0.07] p-4">
+    <div role="alert" className="notice-warn p-4">
       <p className="flex items-center gap-2 font-display font-semibold tracking-[0.06em] text-warn-300 uppercase">
         <CircleAlert aria-hidden="true" className="size-4 shrink-0" />
         {title}
@@ -218,7 +218,7 @@ function ErrorBox({ error, onOpenSettings }) {
         <button
           type="button"
           onClick={onOpenSettings}
-          className="caps mt-3 inline-flex items-center gap-2 border border-fg px-3 py-2 text-[10.5px] text-fg transition-colors hover:bg-white/15"
+          className="caps btn btn-secondary mt-3 px-3 text-[10.5px]"
         >
           <KeyRound aria-hidden="true" className="size-3.5" />
           Use your own Gemini key

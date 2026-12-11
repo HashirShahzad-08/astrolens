@@ -34,8 +34,8 @@ export function MassTag({ basis }) {
     <span
       title={basis}
       className={cn(
-        'ml-1.5 inline-block px-1.5 py-0.5 align-middle font-mono text-[9px] leading-none tracking-[0.1em] whitespace-nowrap uppercase',
-        estimated ? 'border border-dashed border-fg/40 text-fg-faint' : 'border border-fg/50 text-fg-muted',
+        'pill ml-1.5 inline-block border px-1.5 py-0.5 align-middle font-mono text-[9px] leading-none tracking-[0.1em] whitespace-nowrap uppercase',
+        estimated ? 'border-dashed border-fg/40 text-fg-faint' : 'border-transparent bg-white/[0.12] text-fg-muted',
       )}
     >
       {tag}

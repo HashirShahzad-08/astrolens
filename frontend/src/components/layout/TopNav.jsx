@@ -65,7 +65,7 @@ export function TopNav({ health }) {
               aria-expanded={open}
               aria-controls="mobile-nav"
               aria-label={open ? 'Close menu' : 'Open menu'}
-              className="flex size-10 items-center justify-center border border-hairline-strong text-fg transition-colors hover:bg-white/10 lg:hidden"
+              className="btn btn-secondary size-10 px-0 lg:hidden"
             >
               {open ? <X className="size-5" strokeWidth={1.5} /> : <Menu className="size-5" strokeWidth={1.5} />}
             </button>

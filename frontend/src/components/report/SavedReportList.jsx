@@ -24,7 +24,7 @@ export function SavedReportList({ reports, selectedId, onSelect, onDelete, onCle
         )}
       </div>
       {confirming && (
-        <div role="alert" className="mt-3 border border-warn-400/50 bg-warn-400/[0.07] p-3 text-sm text-warn-200">
+        <div role="alert" className="notice-warn mt-3 p-3 text-sm text-warn-200">
           <p>Delete all {reports.length} saved reports from this browser tab?</p>
           <div className="mt-2.5 flex gap-2">
             <button
@@ -33,14 +33,14 @@ export function SavedReportList({ reports, selectedId, onSelect, onDelete, onCle
                 setConfirming(false)
                 onClearAll()
               }}
-              className="caps min-h-9 border border-warn-300 px-3 text-[10px] text-warn-300 hover:bg-warn-400/15"
+              className="caps btn btn-warn px-3 text-[10px]"
             >
               Delete all
             </button>
             <button
               type="button"
               onClick={() => setConfirming(false)}
-              className="caps min-h-9 border border-hairline-strong px-3 text-[10px] text-fg-muted hover:text-fg"
+              className="caps btn btn-ghost px-3 text-[10px]"
             >
               Cancel
             </button>
@@ -56,7 +56,7 @@ export function SavedReportList({ reports, selectedId, onSelect, onDelete, onCle
           const selected = report.id === selectedId
           const Icon = report.type === 'image' ? ImageIcon : Sparkles
           return (
-            <li key={report.id} className={cn('flex border', selected ? 'border-fg/70 bg-white/[0.06]' : 'border-hairline')}>
+            <li key={report.id} className={cn('flex overflow-hidden rounded-soft border border-transparent', selected ? 'bg-white/[0.14]' : 'bg-white/[0.04]')}>
               <button
                 type="button"
                 aria-current={selected ? 'true' : undefined}

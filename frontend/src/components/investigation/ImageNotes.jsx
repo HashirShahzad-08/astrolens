@@ -4,7 +4,7 @@ import { ShieldCheck } from 'lucide-react'
 export function ImageNotes({ notes }) {
   if (!notes?.length) return null
   return (
-    <section aria-labelledby="notes-title" className="border border-hairline bg-black/70 p-4 sm:p-6">
+    <section aria-labelledby="notes-title" className="panel p-4 sm:p-6">
       <h2 id="notes-title" className="caps text-[11px] text-fg-muted">
         Notes from the backend checks
       </h2>
@@ -25,7 +25,7 @@ export function ImageNotes({ notes }) {
 export function ImageLimitations({ result }) {
   const items = [...new Set([...(result?.limitations ?? []), ...(result?.ai_interpretation?.limitations ?? [])])]
   return (
-    <section aria-labelledby="limits-title" className="border border-hairline-strong bg-black/70 p-4 sm:p-6">
+    <section aria-labelledby="limits-title" className="panel p-4 sm:p-6">
       <h2 id="limits-title" className="font-display text-xl font-bold tracking-[0.04em] uppercase">
         Limitations
       </h2>

@@ -5,7 +5,7 @@ import { OutlineButton } from './OutlineButton.jsx'
 export function PageActions({ className }) {
   return (
     <div className={cn('flex flex-wrap items-center gap-6', className)}>
-      <OutlineButton to="/" back>
+      <OutlineButton to="/" back variant="ghost">
         Back to home
       </OutlineButton>
       <span className="flex items-center gap-2 font-mono text-[11px] tracking-[0.14em] text-fg-faint uppercase">

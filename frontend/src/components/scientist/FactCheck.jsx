@@ -35,7 +35,7 @@ export function FactCheckBar({ factCheck, report, idPrefix, listOpen = false }) 
 
   if (!factCheck.ok) {
     return (
-      <div role="status" className="flex gap-2.5 border border-warn-400/50 bg-warn-400/[0.07] p-3 text-sm leading-relaxed">
+      <div role="status" className="notice-warn flex gap-2.5 p-3 text-sm leading-relaxed">
         <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warn-300" />
         <p className="text-warn-200">
           <span className="font-semibold">Fact check could not run</span>
@@ -48,7 +48,7 @@ export function FactCheckBar({ factCheck, report, idPrefix, listOpen = false }) 
 
   const { checked, verified, derived, unverified, ignored } = factCheck.summary
   return (
-    <div className="border border-hairline-strong bg-white/[0.03] p-3 sm:p-4">
+    <div className="box p-3 sm:p-4">
       <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <span className="caps inline-flex items-center gap-1.5 text-[10.5px] text-fg-muted">
           <ShieldCheck aria-hidden="true" className="size-3.5" />
@@ -148,7 +148,7 @@ function UnverifiedList({ factCheck, report, idPrefix, startOpen }) {
                   type="button"
                   onClick={() => jumpTo(id)}
                   title="Show this number in the report"
-                  className="w-full border border-warn-400/30 bg-warn-400/[0.05] p-2.5 text-left transition-colors hover:border-warn-400/60"
+                  className="notice-warn w-full p-2.5 text-left transition-colors hover:bg-warn-400/[0.18]"
                 >
                   <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                     <span className="inline-flex items-center gap-1 bg-warn-400/15 px-1 font-mono text-sm text-warn-200">
@@ -260,8 +260,8 @@ function NumberDetail({ number, pinned, onClose }) {
     <div
       role="status"
       className={cn(
-        'mt-2 border p-3 text-xs leading-relaxed',
-        number.status === 'unverified' ? 'border-warn-400/40 bg-warn-400/[0.06]' : 'border-hairline-strong bg-white/[0.04]',
+        'mt-2 p-3 text-xs leading-relaxed',
+        number.status === 'unverified' ? 'notice-warn' : 'box',
       )}
     >
       <div className="flex items-start justify-between gap-3">

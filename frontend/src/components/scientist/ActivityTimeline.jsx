@@ -19,7 +19,7 @@ const STATUS = {
 //   highlighted = call id to highlight (after clicking an evidence button in the report)
 export function ActivityTimeline({ steps, running, stage, highlighted }) {
   return (
-    <section aria-label="Agent activity" className="border border-hairline bg-black/70">
+    <section aria-label="Agent activity" className="panel">
       <header className="flex items-center justify-between gap-3 border-b border-hairline px-4 py-3">
         <h3 className="caps text-[11px] text-fg-muted">Agent activity</h3>
         <span className="font-mono text-[10.5px] text-fg-faint">
@@ -61,9 +61,9 @@ function StepRow({ step, highlighted }) {
     <li
       id={`step-${step.id}`}
       className={cn(
-        'scroll-mt-28 border px-3 py-3 transition-colors duration-500',
-        isError ? 'border-warn-400/40 bg-warn-400/[0.06]' : 'border-transparent',
-        highlighted && (isError ? 'border-warn-300 bg-warn-400/15' : 'border-fg/70 bg-white/[0.08]'),
+        'scroll-mt-28 rounded-soft border border-transparent px-3 py-3 transition-colors duration-500',
+        isError && 'bg-warn-400/[0.08]',
+        highlighted && (isError ? 'bg-warn-400/20' : 'bg-white/[0.12]'),
       )}
     >
       <div className="flex items-start gap-3">
@@ -91,7 +91,7 @@ function StepRow({ step, highlighted }) {
               <ChevronRight aria-hidden="true" className="size-3 transition-transform group-open:rotate-90" />
               Arguments
             </summary>
-            <pre className="mt-2 overflow-x-auto border border-hairline bg-ink-900 p-2.5 font-mono text-[11.5px] leading-relaxed text-fg-muted">
+            <pre className="box mt-2 overflow-x-auto p-2.5 font-mono text-[11.5px] leading-relaxed text-fg-muted">
               {JSON.stringify(step.arguments ?? {}, null, 2)}
             </pre>
           </details>

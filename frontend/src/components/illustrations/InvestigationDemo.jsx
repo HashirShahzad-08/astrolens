@@ -50,7 +50,7 @@ export function InvestigationDemo({ className }) {
         <div className="mt-6 grid gap-6 sm:grid-cols-[8.5rem_minmax(0,1fr)]">
           {/* Step 1: the upload area, with the photo dropping in */}
           <div>
-            <div className="relative aspect-square w-32 overflow-hidden border border-dashed border-hairline-strong sm:w-full">
+            <div className="relative aspect-square w-32 overflow-hidden rounded-soft border border-dashed border-hairline-strong sm:w-full">
               <div className="absolute inset-0 grid place-items-center text-fg-faint">
                 <ImageUp className="size-6" strokeWidth={1.5} />
               </div>
@@ -111,7 +111,7 @@ export function InvestigationDemo({ className }) {
               initial={false}
               animate={{ opacity: step >= 3 ? 1 : 0, y: step >= 3 || simple ? 0 : 10 }}
               transition={{ duration: 0.35, ease: EASE }}
-              className="border border-hairline-strong bg-white/[0.03] p-4"
+              className="box p-4"
             >
               <p className="caps text-[10px] text-fg-muted">Result</p>
               <p className="mt-2 text-sm text-fg">Possible match found</p>

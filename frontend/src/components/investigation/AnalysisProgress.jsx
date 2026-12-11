@@ -21,7 +21,7 @@ export function AnalysisProgress({ uploaded, startedAt }) {
   const seconds = Math.max(0, Math.round((now - startedAt) / 1000))
 
   return (
-    <section aria-live="polite" aria-label="Analysis in progress" className="border border-hairline bg-black/70 p-4 sm:p-6">
+    <section aria-live="polite" aria-label="Analysis in progress" className="panel p-4 sm:p-6">
       <div className="flex items-center justify-between gap-3">
         <h2 className="caps text-[11px] text-fg-muted">Investigating</h2>
         <span className="font-mono text-[11px] text-fg-faint">{seconds} s</span>
@@ -52,7 +52,7 @@ function Step({ state, text, parallel }) {
       {state === 'done' ? (
         <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-fg" />
       ) : state === 'waiting' ? (
-        <span aria-hidden="true" className="mt-1.5 ml-1 size-2 shrink-0 border border-fg-faint" />
+        <span aria-hidden="true" className="mt-1.5 ml-1 size-2 shrink-0 rounded-full border border-fg-faint" />
       ) : (
         <LoaderCircle aria-hidden="true" className="mt-0.5 size-4 shrink-0 animate-spin text-fg-muted" />
       )}

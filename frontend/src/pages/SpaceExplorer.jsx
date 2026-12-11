@@ -97,7 +97,7 @@ export default function SpaceExplorer() {
         title="Space Explorer"
         line="Search, filter and compare real exoplanets from the NASA Exoplanet Archive."
         action={
-          <OutlineButton to="/" back>
+          <OutlineButton to="/" back variant="ghost">
             Back to home
           </OutlineButton>
         }
@@ -133,7 +133,7 @@ export default function SpaceExplorer() {
           </div>
 
           {error && (
-            <p role="alert" className="mb-4 flex gap-2 border border-warn-400/50 bg-warn-400/[0.07] p-4 text-sm leading-relaxed text-warn-200">
+            <p role="alert" className="notice-warn mb-4 flex gap-2 p-4 text-sm leading-relaxed text-warn-200">
               <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warn-300" />
               <span>
                 {error}
@@ -143,7 +143,7 @@ export default function SpaceExplorer() {
           )}
 
           {!loading && result && planets.length === 0 ? (
-            <p className="border border-hairline bg-black/70 p-6 text-sm leading-relaxed text-fg-muted">
+            <p className="panel p-6 text-sm leading-relaxed text-fg-muted">
               No planet in the archive matches these filters. Try a wider range, or check the host star&apos;s exact
               name (for example “TRAPPIST-1”).
             </p>
@@ -165,7 +165,7 @@ export default function SpaceExplorer() {
         {/* ---------- chart + compare ---------- */}
         {result && planets.length > 0 && (
           <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
-            <section aria-labelledby="chart-title" className="border border-hairline bg-black/70 p-4 sm:p-6">
+            <section aria-labelledby="chart-title" className="panel p-4 sm:p-6">
               <h2 id="chart-title" className="mb-4 caps text-[11px] text-fg-muted">
                 Radius against orbital period
               </h2>

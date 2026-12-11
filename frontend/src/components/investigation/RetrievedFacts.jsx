@@ -21,7 +21,7 @@ export function RetrievedFacts({ facts, linksOnly = false }) {
       </div>
 
       {simbad.length === 0 ? (
-        <p className="border border-hairline bg-black/70 p-4 text-sm text-fg-muted">
+        <p className="panel p-4 text-sm text-fg-muted">
           SIMBAD was not searched: there was no object name to look up.
         </p>
       ) : (
@@ -40,7 +40,7 @@ export function RetrievedFacts({ facts, linksOnly = false }) {
 function SimbadCard({ result }) {
   if (!result.found) {
     return (
-      <article className="border border-warn-400/40 bg-black/70 p-4 sm:p-6">
+      <article className="notice-warn p-4 sm:p-6">
         <p className="caps text-[11px] text-fg-faint">SIMBAD lookup</p>
         <h3 className="mt-2 text-lg font-semibold">{result.query_name}</h3>
         <p className="mt-3 flex gap-2 text-sm leading-relaxed text-warn-200">
@@ -52,10 +52,10 @@ function SimbadCard({ result }) {
   }
 
   return (
-    <article className="border border-hairline bg-black/70 p-4 sm:p-6">
+    <article className="panel p-4 sm:p-6">
       <SourceLine source={result.source} />
       {result.cached && (
-        <p className="mt-2 inline-flex items-center gap-1.5 border border-hairline-strong px-2 py-1 font-mono text-[10.5px] tracking-[0.08em] text-fg-muted uppercase">
+        <p className="tag mt-2 px-2 py-1 font-mono text-[10.5px] tracking-[0.08em] text-fg-muted uppercase">
           <History aria-hidden="true" className="size-3" />
           Cached SIMBAD result · first fetched {formatRetrievedAt(result.first_fetched_at)}
         </p>
@@ -87,7 +87,7 @@ function SimbadCard({ result }) {
       </dl>
 
       {result.source?.data_note && (
-        <p className="mt-4 flex gap-2 border border-hairline-strong p-3 text-xs leading-relaxed text-fg-muted">
+        <p className="box mt-4 flex gap-2 p-3 text-xs leading-relaxed text-fg-muted">
           <Info aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
           {result.source.data_note}
         </p>
@@ -198,11 +198,11 @@ function SmallTable({ head, rows }) {
 
 function NasaImages({ images, linksOnly }) {
   return (
-    <article className="border border-hairline bg-black/70 p-4 sm:p-6">
+    <article className="panel p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 className="caps text-[11px] text-fg-muted">NASA Image and Video Library</h3>
         {/* Permanent label: these are search results, never claimed to be the same object. */}
-        <span className="border border-warn-400/50 bg-warn-400/10 px-2.5 py-1.5 font-mono text-[10px] tracking-[0.1em] text-warn-300 uppercase">
+        <span className="pill border border-transparent bg-warn-400/[0.14] px-2.5 py-1.5 font-mono text-[10px] tracking-[0.1em] text-warn-300 uppercase">
           Related search results, not verified to show the same object
         </span>
       </div>
@@ -242,7 +242,7 @@ function NasaImages({ images, linksOnly }) {
               {images.images.map((image) => (
                 <li key={image.nasa_id}>
                   <a href={image.nasa_page_url} target="_blank" rel="noreferrer" className="group block">
-                    <div className="aspect-square overflow-hidden border border-hairline bg-ink-900">
+                    <div className="aspect-square overflow-hidden rounded-soft border border-transparent bg-ink-900">
                       {image.image_url ? (
                         <img
                           src={image.image_url}

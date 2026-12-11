@@ -26,7 +26,7 @@ export function ResearchReport({
   const { report, error, running } = turn
 
   return (
-    <section aria-label="Research report" className="min-w-0 border border-hairline bg-black/70">
+    <section aria-label="Research report" className="panel min-w-0">
       <header className="flex items-center justify-between gap-3 border-b border-hairline px-4 py-3 sm:px-6">
         <h3 className="caps text-[11px] text-fg-muted">Research report</h3>
         {turn.gemini_calls_used != null && (
@@ -146,7 +146,7 @@ function ReportBody({ report, retrievedData, factCheck, idPrefix, knownStepIds, 
                     <span className="mr-1 font-mono text-[10.5px] text-fg-faint uppercase">Evidence</span>
                     {finding.evidence.map((id) =>
                       readOnly ? (
-                        <span key={id} className="border border-hairline-strong px-2 py-1 font-mono text-[11px] text-fg-muted">
+                        <span key={id} className="tag px-2 py-1 font-mono text-[11px] text-fg-muted">
                           {id}
                         </span>
                       ) : (
@@ -156,7 +156,7 @@ function ReportBody({ report, retrievedData, factCheck, idPrefix, knownStepIds, 
                         disabled={!knownStepIds.has(id)}
                         onClick={() => onEvidence(id)}
                         title={knownStepIds.has(id) ? `Show step ${id}` : `${id} is not in this conversation's steps`}
-                        className="border border-hairline-strong px-2 py-1 font-mono text-[11px] text-fg-muted transition-colors hover:border-fg hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
+                        className="tag px-2 py-1 font-mono text-[11px] text-fg-muted disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         {id}
                       </button>
@@ -202,7 +202,7 @@ function ReportBody({ report, retrievedData, factCheck, idPrefix, knownStepIds, 
         <Collapsible title="Missing data" count={report.missing_data.length} defaultOpen={open}>
           <ul className="space-y-2">
             {report.missing_data.map((item, index) => (
-              <li key={index} className="flex flex-col items-start gap-2 border border-warn-400/30 bg-warn-400/[0.05] p-3 sm:flex-row sm:items-center">
+              <li key={index} className="notice-warn flex flex-col items-start gap-2 p-3 sm:flex-row sm:items-center">
                 <UnavailableChip />
                 <span className="text-sm leading-relaxed text-warn-200">{item}</span>
               </li>
@@ -226,7 +226,7 @@ function ReportBody({ report, retrievedData, factCheck, idPrefix, knownStepIds, 
                 type="button"
                 disabled={busy}
                 onClick={() => onFollowUp(question)}
-                className="border border-hairline-strong px-3 py-2 text-left text-sm text-fg-muted transition-colors hover:border-fg hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
+                className="btn btn-secondary justify-start px-3 py-2 text-left text-sm text-fg-muted hover:text-fg"
               >
                 {question}
               </button>
@@ -299,7 +299,7 @@ function Sources({ retrievedData, open }) {
 function ErrorBox({ error, onOpenSettings }) {
   const hint = ERROR_HINTS[error.kind] ?? null
   return (
-    <div role="alert" className="border border-warn-400/50 bg-warn-400/[0.07] p-4">
+    <div role="alert" className="notice-warn p-4">
       <p className="flex items-center gap-2 font-display font-semibold tracking-[0.06em] text-warn-300 uppercase">
         <CircleAlert aria-hidden="true" className="size-4 shrink-0" />
         {ERROR_TITLES[error.kind] ?? 'The run stopped'}
@@ -310,7 +310,7 @@ function ErrorBox({ error, onOpenSettings }) {
         <button
           type="button"
           onClick={onOpenSettings}
-          className="caps mt-3 inline-flex items-center gap-2 border border-fg px-3 py-2 text-[10.5px] text-fg transition-colors hover:bg-white/15"
+          className="caps btn btn-secondary mt-3 px-3 text-[10.5px]"
         >
           <KeyRound aria-hidden="true" className="size-3.5" />
           Use your own Gemini key
