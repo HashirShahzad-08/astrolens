@@ -25,7 +25,8 @@ function slideIn(x, delay = 0) {
 //   fullScreen = true on Home: the section fills the screen and, on phones, the media
 //                comes first (above the text); otherwise the text comes first on phones
 // The media column is the wider one (7 of 12 parts).
-export function FeatureSplit({ label, title, children, action, media, mediaSide = 'right', fullScreen = false }) {
+// mediaBelowOnPhones = keep the media under the text on phones (full-screen sections otherwise show it first).
+export function FeatureSplit({ label, title, children, action, media, mediaSide = 'right', fullScreen = false, mediaBelowOnPhones = false }) {
   const mediaLeft = mediaSide === 'left'
   const slide = 48 // pixels
 
@@ -52,7 +53,7 @@ export function FeatureSplit({ label, title, children, action, media, mediaSide 
         {/* The text comes first in the page (for screen readers); `order` only moves the media on screen. */}
         <motion.div
           {...slideIn(mediaLeft ? -slide : slide, 0.1)}
-          className={cn(fullScreen && 'order-first', mediaLeft ? 'lg:order-first' : 'lg:order-last')}
+          className={cn(fullScreen && !mediaBelowOnPhones && 'order-first', mediaLeft ? 'lg:order-first' : 'lg:order-last')}
         >
           {media}
         </motion.div>

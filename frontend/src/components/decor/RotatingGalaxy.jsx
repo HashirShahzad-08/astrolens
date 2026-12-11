@@ -20,14 +20,15 @@ const EDGE_FADE = 'radial-gradient(circle closest-side, #000 50%, rgb(0 0 0 / 0.
 //   - Size: up to 86% of the screen width on phones; on laptops it fills its column,
 //     but never more than 40rem or 68% of the screen height (so it fits on short screens).
 // first = true when it is at the top of the page (load at once), false lower down (lazy).
-// className = extra classes for the outer box (e.g. xl:items-end to push the disc to the right).
-export function RotatingGalaxy({ first = false, credit = true, className }) {
+// className = extra classes for the outer box.
+// discClassName = a different laptop size for the disc (Home uses a slightly bigger one).
+export function RotatingGalaxy({ first = false, credit = true, className, discClassName = 'lg:w-[min(100%,40rem,68svh)]' }) {
   const reduceMotion = useReducedMotion()
   const [ref, playing] = usePlayWhenVisible()
 
   return (
     <div className={cn('flex flex-col items-center', className)}>
-      <div className="aspect-square w-[min(86vw,32rem)] lg:w-[min(100%,40rem,68svh)]">
+      <div className={cn('aspect-square w-[min(86vw,32rem)]', discClassName)}>
         <div
           ref={ref}
           data-animation="rotating galaxy"

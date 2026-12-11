@@ -1,6 +1,6 @@
 import { HeroSection } from '../components/home/HeroSection.jsx'
 import { HomeFooter } from '../components/home/HomeFooter.jsx'
-import { InvestigationShowcase } from '../components/home/InvestigationShowcase.jsx'
+import { RotatingGalaxy } from '../components/decor/RotatingGalaxy.jsx'
 import { AgentTimelineDemo } from '../components/illustrations/AgentTimelineDemo.jsx'
 import { ExoplanetChartDemo } from '../components/illustrations/ExoplanetChartDemo.jsx'
 import { FeatureSplit } from '../components/ui/FeatureSplit.jsx'
@@ -17,13 +17,14 @@ export default function Home() {
       {/* Rotating Jupiter */}
       <HeroSection />
 
-      {/* 1. Text left; rotating galaxy + upload-to-result illustration right */}
+      {/* 1. Text left; rotating galaxy right (below the text on phones) */}
       <FeatureSplit
         fullScreen
+        mediaBelowOnPhones
         mediaSide="right"
         title="Image Investigation"
         action={<OutlineButton to="/image-investigation">Explore</OutlineButton>}
-        media={<InvestigationShowcase />}
+        media={<RotatingGalaxy discClassName="lg:w-[min(100%,44rem,74svh)]" />}
       >
         <p>Upload a sky photo. AstroLens describes it, then checks real catalogues.</p>
       </FeatureSplit>
