@@ -9,15 +9,21 @@ How one number is checked, step by step:
      (TRAPPIST-1 e), ordinals (1st), years that match no retrieved discovery year,
      and Earth's own reference value ("closest to 1 Earth radius").
   2. Work out WHO the number is about (the planet/object named just before it in the
-     same sentence) and WHAT it is (radius, mass, period... from the unit after it,
-     e.g. "Earth radii", or a word before it, e.g. "period of").
+     same sentence, or the one right after its unit: "20.35 days for Kepler-1417 b") and
+     WHAT it is (radius, mass, period... from the unit after it, e.g. "Earth radii", or a
+     word before it, e.g. "period of"; "top 10" / "sample of 10" make it a count; a signed
+     number right after a value, "0.996 Earth radii +0.05 / -0.05", is its uncertainty).
   3. VERIFIED  = it equals a retrieved value for that object and quantity, within the
                  precision it is written at (0.92 means anything from 0.915 to 0.925),
-                 or a ratio/difference/count the tools computed themselves.
+                 or a ratio/difference/count the tools computed themselves (a count can
+                 also be how many planets a search returned or asked for), or a value
+                 the sentence says is shared ("identical", "same", "all"...) that 2 or more
+                 retrieved planets really have.
      DERIVED   = it equals a ratio or difference of two retrieved values of the same
                  quantity (we show which two values).
      UNVERIFIED = anything else. If it matches a different planet or quantity, the note
-                 says what it matched instead.
+                 says what it matched instead. Earth's own values ("Earth's orbital period
+                 of 365.25 days") stay unverified: they are never in the retrieved data.
 
 retrieved_data looks like: {"call_1": {"tool": ..., "arguments": ..., "result": {...}, "source": {...}}}
 """
@@ -27,7 +33,8 @@ import re
 # ----------------------------------------------------------------------
 # 1. What each retrieved field measures ("quantity")
 # ----------------------------------------------------------------------
-# Only fields listed here are treated as facts (so e.g. a search "limit" is not).
+# Only fields listed here are treated as facts. Tool arguments are not, except a search's "limit"
+# (how many planets it asked for), which collect_facts adds as a count.
 FIELD_QUANTITY = {
     # NASA Exoplanet Archive columns
     "pl_rade": "radius", "st_rad": "radius",
@@ -46,6 +53,7 @@ FIELD_QUANTITY = {
     "rank_by_earth_radius_closeness": "rank",
     "smallest_radius": "radius", "shortest_period": "period",
     "total_matches": "count", "count": "count", "distance_count": "count", "total_hits": "count",
+    "limit (search argument)": "count",  # how many planets a search asked for (added in collect_facts)
     # SIMBAD (inside its "distances" and "magnitudes" lists)
     "distances.value": "distance",
     "distances.plus_error": "distance uncertainty", "distances.minus_error": "distance uncertainty",
@@ -102,6 +110,15 @@ WORDS_BEFORE = [
     (r"rank(?:ed|s)?|position", "rank"),
 ]
 UNCERTAINTY_WORDS = r"uncertaint|error|±|\+/-|plus or minus"
+# Words just BEFORE a number that make it a count of results: "top 10", "sample of 10", "out of 214".
+COUNT_BEFORE = r"\b(?:top|first|sample of|out of|total of|set of|list of)\s*$"
+# Words in a sentence saying several planets have the SAME value: "share an identical mass of 0.972".
+SHARED_WORDS = r"\b(?:identical|same|share[sd]?|sharing|all|each|both)\b"
+# Earth itself named next to a number ("Earth's orbital period of 365.25 days"),
+# but not Earth used as a unit ("1.0 Earth radii", "Earth-sized").
+EARTH_WORD = r"\bearth\b(?![- ]?(?:radi|mass|siz|like))"
+# Words that join a unit to the planet it belongs to: "20.35 days FOR Kepler-1417 b".
+UNIT_LINK = r"\s+(?:for|of|at|on)\s+(?:the\s+)?(?:planet\s+)?"
 COMPARISON_WORDS = (r"larger|smaller|bigger|more|less|longer|shorter|higher|lower|hotter|cooler|"
                     r"warmer|colder|heavier|lighter|difference|differ|apart|than|closer|farther|further")
 
@@ -129,6 +146,12 @@ def collect_facts(retrieved_data: dict) -> list[dict]:
             continue
         top_object = result.get("name") if result.get("found") and isinstance(result.get("name"), str) else None
         _walk(result, call_id, top_object, "", facts)
+        # A search's "limit" (how many planets it asked for) is a count too: "the top 10 search sample".
+        limit = ((record or {}).get("arguments") or {}).get("limit")
+        if str((record or {}).get("tool", "")).startswith("search") and isinstance(limit, int) \
+                and not isinstance(limit, bool):
+            facts.append({"call_id": call_id, "object": None, "field": "limit (search argument)",
+                          "value": float(limit), "quantity": "count", "host": None})
     return facts
 
 
@@ -214,6 +237,21 @@ def _quantity_after(after: str):
     return None
 
 
+def _unit_words(text: str):
+    """If text starts with a unit ("Earth radii", "days", "K"), return (its quantity, the text after it)."""
+    stripped = text.lstrip().lower()
+    for pattern, quantity in UNITS_AFTER:
+        match = re.match(rf"(?:{pattern})[\w⊕']*", stripped)
+        if match:
+            return quantity, stripped[match.end():]
+    return None, text.lower()
+
+
+# Units that measure one planet (not "times", "%" or a count of planets).
+def _is_planet_unit(quantity) -> bool:
+    return quantity is not None and quantity not in ("ratio", "percent", "count")
+
+
 def _quantity_before(window: str):
     """The quantity word closest to the number in the text just before it."""
     best, best_position = None, -1
@@ -223,6 +261,18 @@ def _quantity_before(window: str):
             if match.start() > best_position:
                 best, best_position = quantity, match.start()
     return best
+
+
+def _right_after_value(masked: str, last, start: int) -> bool:
+    """True if only a unit (or nothing) stands between the previous number and this one:
+    the "+0.05" in "0.996 Earth radii +0.05" is that value's uncertainty."""
+    if not last:
+        return False
+    between = masked[last["end"]:start]
+    if between.strip() in ("", "("):
+        return True
+    unit, rest = _unit_words(between)
+    return _is_planet_unit(unit) and rest.strip() in ("", "(")
 
 
 def extract_numbers(text: str, names: dict[str, set]) -> tuple[list[dict], list[dict]]:
@@ -275,6 +325,13 @@ def extract_numbers(text: str, names: dict[str, set]) -> tuple[list[dict], list[
                 owners = sorted(later[0]["objects"])
         if not owners and carried_objects:  # "It has ..." refers to the planet in the last sentence
             owners = sorted(carried_objects)
+        # "...from 0.58 days for K2-229 b to 20.35 days for Kepler-1417 b": a number followed by its
+        # unit and then "for/of/at/on <planet>" belongs to THAT planet, not to one named earlier.
+        later = [m for m in in_sentence if m["start"] >= end]
+        if later:
+            unit, rest = _unit_words(masked[end:later[0]["start"]])
+            if _is_planet_unit(unit) and re.fullmatch(UNIT_LINK, rest):
+                owners = sorted(later[0]["objects"])
         if in_sentence:
             carried_objects = set().union(*(m["objects"] for m in in_sentence))
         sentence_objects = set().union(*(m["objects"] for m in in_sentence)) if in_sentence else set()
@@ -289,12 +346,17 @@ def extract_numbers(text: str, names: dict[str, set]) -> tuple[list[dict], list[
         if quantity is None and last and last["quantity"] and window.strip() in ("", "(", "/", ",", "and"):
             quantity = last["quantity"]
 
-        # Uncertainty? "(+0.12 / -0.11)", "± 0.1", "with an uncertainty of 0.1"
-        uncertainty_side = None
         context_before = masked[max(sentence_start, start - 30):start].rstrip()
+        # A count of results: "the top 10 search sample", "a sample of 10", "out of 214 matching".
+        if not sign and _quantity_after(after) is None and re.search(COUNT_BEFORE, context_before.lower() + " "):
+            quantity = "count"
+
+        # Uncertainty? "(+0.12 / -0.11)", "± 0.1", "with an uncertainty of 0.1", or a signed number
+        # right after a value and its unit: "0.996 Earth radii +0.05 / -0.05".
+        uncertainty_side = None
         if sign == "±" or re.search(UNCERTAINTY_WORDS + r"[^.]{0,15}$", context_before.lower()):
             uncertainty_side = "either"
-        elif sign in ("+", "-") and context_before.endswith(("(", "/", ",")):
+        elif sign in ("+", "-") and (context_before.endswith(("(", "/", ",")) or _right_after_value(masked, last, start)):
             uncertainty_side = sign
         if uncertainty_side:
             base = (last or {}).get("quantity") if quantity in (None, "ratio", "count") else quantity
@@ -315,7 +377,14 @@ def extract_numbers(text: str, names: dict[str, set]) -> tuple[list[dict], list[
             continue
 
         wording = masked[sentence_start:sentence_end].lower()
+        near_before = masked[max(sentence_start, start - 40):start].lower()
         numbers.append({
+            # "share an identical mass of 0.972": several planets may have this same value
+            "shared_words": bool(re.search(SHARED_WORDS, wording)),
+            # "Earth's orbital period of 365.25 days" / "365.25 days for Earth": Earth's own value
+            "earth_context": bool(re.search(EARTH_WORD, near_before)
+                                  or re.match(r"\s*\S*\s+(?:for|of)\s+(?:the\s+)?earth\b(?![- ]?(?:radi|mass))",
+                                              after.lower())),
             "text": text[start:end], "start": start, "end": end, "written": written, "value": value, "quantity": quantity,
             "owners": owners, "sentence_objects": sorted(sentence_objects),
             "uncertainty_side": uncertainty_side,
@@ -340,6 +409,17 @@ def _fact_ref(fact: dict) -> dict:
 def _describe_fact(fact: dict) -> str:
     who = f"{fact['object']}'s " if fact["object"] else ""
     return f"{who}{fact['field']} = {_short(fact['value'])} ({fact['call_id']})"
+
+
+def _verified_note(fact: dict) -> str:
+    """Why a number is verified, in words."""
+    if fact["quantity"] == "count":
+        return f"Count of retrieved results: {fact['field']} = {_short(fact['value'])} ({fact['call_id']})."
+    if fact["quantity"].endswith(" uncertainty") and fact["object"]:
+        base = fact["quantity"].removesuffix(" uncertainty")
+        return (f"Uncertainty of {fact['object']} {base}: "
+                f"{fact['field']} = {_short(fact['value'])} ({fact['call_id']}).")
+    return f"Matches {_describe_fact(fact)}."
 
 
 def _short(value: float) -> str:
@@ -463,8 +543,7 @@ def check_number(number: dict, facts: list[dict], evidence: list[str]) -> dict:
     good = [f for f in same if for_owner(f)]
     if good and (owners or number["quantity"]):
         fact = _pick(good, evidence)
-        out.update(status="verified", matched=_fact_ref(fact),
-                   note=f"Matches {_describe_fact(fact)}.")
+        out.update(status="verified", matched=_fact_ref(fact), note=_verified_note(fact))
         if not owners and fact["object"]:
             out["note"] += " (No object was named nearby, so it was matched by quantity only.)"
         if number["quantity"] is None:
@@ -472,6 +551,18 @@ def check_number(number: dict, facts: list[dict], evidence: list[str]) -> dict:
         if evidence and fact["call_id"] not in evidence:
             out["note"] += f" Found in {fact['call_id']}, which this finding does not cite."
         return out
+
+    # "Seven planets share an identical mass of 0.972 Earth masses": the sentence says the value is
+    # shared, and 2 or more retrieved planets really have exactly this value for this quantity.
+    if number["shared_words"] and number["quantity"] in BASE_QUANTITIES:
+        sharing = [f for f in same if f["object"]]
+        planets = sorted({f["object"] for f in sharing})
+        if len(planets) >= 2:
+            fact = _pick(sharing, evidence)
+            out.update(status="verified", matched={**_fact_ref(fact), "shared_by": planets},
+                       note=f"Value shared by {len(planets)} retrieved planets ({', '.join(planets)}): "
+                            f"{fact['field']} = {_short(fact['value'])} ({fact['call_id']}).")
+            return out
 
     derived = _derived(number, facts)
     if derived:
@@ -482,7 +573,13 @@ def check_number(number: dict, facts: list[dict], evidence: list[str]) -> dict:
 
     # Not verified. Did it match something else (another planet, another quantity)?
     elsewhere = [f for f in facts if _close(number, f["value"]) and f["quantity"] not in ("count", "rank")]
-    if good:  # matched, but neither the object nor the quantity was clear
+    if number["earth_context"] and number["quantity"] != "count":
+        # Still UNVERIFIED: Earth's own values are never in the retrieved data. Only the reason differs.
+        out["note"] = "Earth reference value, not from the retrieved data."
+    elif number["quantity"] == "count":
+        out["note"] = ("No retrieved count (planets returned, search limit or total matches) "
+                       "equals this number.")
+    elif good:  # matched, but neither the object nor the quantity was clear
         out["note"] = (f"Equals {_describe_fact(_pick(good, evidence))}, but no object or quantity is named "
                        "nearby, so it cannot be tied to that value.")
     elif elsewhere:

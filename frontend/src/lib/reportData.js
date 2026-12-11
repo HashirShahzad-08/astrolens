@@ -116,6 +116,8 @@ export function snippetAround(text, start, end, max = 120) {
 
 /** A short reason for an UNVERIFIED number, from the checker's note (the full note is shown too). */
 export function unverifiedReason(note = '') {
+  if (/^Earth reference value/i.test(note)) return 'Earth reference value, not from the retrieved data'
+  if (/^No retrieved count/i.test(note)) return 'no retrieved count (planets returned, search limit, total matches) equals it'
   if (/matches .* instead/i.test(note)) return "matches another planet's value or another quantity"
   if (/unit the retrieved data does not use/i.test(note)) return 'written in a unit the retrieved data does not use'
   if (/no object or quantity is named/i.test(note)) return 'no planet or quantity named nearby, so it cannot be tied to a value'

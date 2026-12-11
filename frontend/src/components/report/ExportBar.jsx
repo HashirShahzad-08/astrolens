@@ -55,8 +55,10 @@ export function ExportBar({ record }) {
           Copy summary
         </button>
       </div>
+      {/* Print hints: the browser's own "Save as PDF" keeps real text; "Microsoft Print to PDF" makes pictures. */}
       <p className="mt-2 text-xs leading-relaxed text-fg-faint">
-        For a PDF, choose “Save as PDF” as the printer in the print dialog.
+        For a PDF, choose the browser’s own “Save as PDF” as the destination, not “Microsoft Print to PDF” (that one
+        turns the page into pictures, so the text cannot be copied). Tip: untick “Headers and footers” for a clean page.
         {copyStatus && (
           <span role="status" className="ml-2 text-fg-muted">
             {copyStatus}

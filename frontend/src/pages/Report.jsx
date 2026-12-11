@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ExportBar } from '../components/report/ExportBar.jsx'
 import { ReportDocument } from '../components/report/ReportDocument.jsx'
 import { SavedReportList } from '../components/report/SavedReportList.jsx'
 import { OutlineButton } from '../components/ui/OutlineButton.jsx'
 import { PageHeader } from '../components/ui/PageHeader.jsx'
+import { recordTitle } from '../lib/reportMarkdown.js'
 import { clearReports, deleteReport, loadReports } from '../lib/savedReports.js'
 
 // Report page: the finished research saved in this browser tab (by the AI Scientist and Image
@@ -13,6 +14,29 @@ export default function Report() {
   const [selectedId, setSelectedId] = useState(() => reports[0]?.id ?? null)
   const [problem, setProblem] = useState(null)
   const selected = reports.find((r) => r.id === selectedId) ?? reports[0] ?? null
+
+  // While printing, the browser uses the page title as the PDF's suggested file name (and in the
+  // page header), so it names the report. The normal title comes back when printing ends.
+  const printTitle = selected ? `AstroLens report - ${recordTitle(selected)}` : null
+  useEffect(() => {
+    if (!printTitle) return undefined
+    let previous = null
+    const before = () => {
+      if (previous === null) previous = document.title
+      document.title = printTitle
+    }
+    const after = () => {
+      if (previous !== null) document.title = previous
+      previous = null
+    }
+    window.addEventListener('beforeprint', before)
+    window.addEventListener('afterprint', after)
+    return () => {
+      after()
+      window.removeEventListener('beforeprint', before)
+      window.removeEventListener('afterprint', after)
+    }
+  }, [printTitle])
 
   function remove(id) {
     const result = deleteReport(id)

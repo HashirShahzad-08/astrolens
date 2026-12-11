@@ -151,8 +151,9 @@
    print:hidden disappear. Labels (RETRIEVED, AI INTERPRETATION, [unverified]...) are text,
    so they still read correctly without colour. */
 @media print {
+  /* A4 portrait: 14 mm top and bottom, 12 mm left and right. */
   @page {
-    size: A4;
+    size: A4 portrait;
     margin: 14mm 12mm;
   }
   html,
@@ -197,19 +198,38 @@
     white-space: normal !important;
     padding: 3px 4px !important;
   }
-  /* Keep findings, list items, table rows, boxes and the chart in one piece. */
+  /* Keep findings, list items, table rows, boxes and the chart (with its heading) in one piece. */
   li,
   tr,
   aside,
   .avoid-break,
+  .print-keep-together,
   .recharts-wrapper {
     break-inside: avoid;
   }
+  /* A heading never ends a page on its own: no page break right after it, nor right before
+     the block that follows it (a section heading stays with the start of its content). */
   h2,
   h3,
   h4,
   h5 {
     break-after: avoid;
+  }
+  h2 + *,
+  h3 + *,
+  h4 + *,
+  h5 + * {
+    break-before: avoid;
+  }
+  /* A short description that opens a section ("Every planet the tools retrieved...") stays with
+     what follows it, so a heading and its description never sit alone at the bottom of a page. */
+  h4 + * > p:first-child {
+    break-inside: avoid;
+    break-after: avoid;
+  }
+  /* Repeat a table's header row on each page it runs onto. */
+  thead {
+    display: table-header-group;
   }
   /* The chart scales to the page width, keeping its shape; dark-theme strokes become printable.
      Recharts puts a 0-wide box between its container and the chart, so every box in the chain

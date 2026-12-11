@@ -59,7 +59,8 @@ export function RetrievedPlanets({ planets }) {
         says how the archive got the mass. Small text: the measurement uncertainty.
       </p>
 
-      <div>
+      {/* print-keep-together: on paper the heading and the chart stay on the same page */}
+      <div className="print-keep-together">
         <h5 className="mb-2 caps text-[10.5px] text-fg-faint">Radius vs. orbital period</h5>
         <RadiusPeriodChart planets={planets} selected={[]} showSelected={false} />
       </div>

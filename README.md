@@ -86,13 +86,13 @@ Each step in `steps` shows the call id, tool, arguments, a one-line result summa
 
 ### Report Fact-Checker (`backend/fact_checker.py`)
 
-For each number in the report the checker works out **who** it is about (the planet or object named just before it in the same sentence) and **what** it is (from the unit after it, such as "Earth radii", "days", "K", "parsecs", or a word before it, such as "period of"). Then:
+For each number in the report the checker works out **who** it is about (the planet or object named just before it in the same sentence, or the one right after its unit, as in "20.35 days **for** Kepler-1417 b") and **what** it is (from the unit after it, such as "Earth radii", "days", "K", "parsecs", or a word before it, such as "period of"; "top 10" or "sample of 10" make it a count, and a signed number right after a value, as in "0.996 Earth radii +0.05 / -0.05", is that value's uncertainty). Then:
 
 | Status | Meaning |
 |---|---|
-| `verified` | Equals a retrieved value for the same object and quantity, within the precision it is written at (0.92 accepts 0.915–0.925; 6.1 accepts 6.05–6.15), or a number the tools computed themselves (compare ratios, distance from 1 Earth radius, `total_matches`, counts). |
+| `verified` | Equals a retrieved value for the same object and quantity, within the precision it is written at (0.92 accepts 0.915–0.925; 6.1 accepts 6.05–6.15), or a number the tools computed themselves (compare ratios, distance from 1 Earth radius, `total_matches`, counts). Also verified: a count equal to how many planets a search returned or asked for (its `limit`), an uncertainty equal to that planet's error field, and a value the sentence calls shared ("identical", "same", "all"...) that 2 or more retrieved planets really have (the note lists them). |
 | `derived` | Equals a ratio or difference of two retrieved values of the same quantity (e.g. "1.17 times larger" = 0.920 / 0.788). The two values are shown. |
-| `unverified` | Not found for that object and quantity. If it matches a **different** planet or quantity, the note says what it matched instead. |
+| `unverified` | Not found for that object and quantity. If it matches a **different** planet or quantity, the note says what it matched instead. Earth's own values ("Earth's orbital period of 365.25 days") stay unverified, with the reason "Earth reference value, not from the retrieved data". |
 
 Not checked (listed as `ignored`, with the reason): call ids (`call_1`), list numbering, numbers inside names (TRAPPIST-**1** e), ordinals, years that match no retrieved discovery year, and Earth's own reference value ("closest to 1 Earth radius"). Numbers written as words are not read. Values in units the data does not use (light-years, hours) are `unverified`, because nothing is converted.
 
@@ -100,7 +100,7 @@ Shape: `fact_check = {ok, summary: {checked, verified, derived, unverified, igno
 
 On the AI Scientist page the numbers are marked in the text (solid underline = verified, dotted = derived, amber = unverified). The fact-check bar has a "Show N unverified numbers" list (closed at first): each entry shows the number, its sentence and the reason, and clicking it jumps to the number in the report.
 
-Limits: it matches by nearby words, so an unusual sentence can be attributed to the wrong planet (usually it then shows as `unverified` with an explanation). `verified` means "this number is in the retrieved data", not that the science behind a sentence is right.
+Limits: it matches by nearby words, so an unusual sentence can be attributed to the wrong planet (usually it then shows as `unverified` with an explanation). `verified` means only "this number exists in the retrieved data for that planet, quantity or count", not that the science behind a sentence is right. A "shared value" is verified because 2 or more retrieved planets have it; the checker does not check that the planets the sentence means are exactly those. Counts are compared with the number of planets returned, the search `limit` and `total_matches` only.
 
 **Follow-ups:** send the `session_id` back with your next question. Gemini then sees the earlier questions, answers and tool results, may call tools again, and writes a new report. Call ids keep counting (`call_3`, `call_4`...), so earlier data can still be cited. The server keeps the last 20 sessions in memory, each for 2 hours after its last question (they are lost when the server restarts).
 
@@ -150,7 +150,7 @@ backend\.venv\Scripts\python.exe backend\tests\test_gemini_offline.py
 - Each live Gemini test makes **at most one** Gemini call, except `test_agent_live.py` (up to 8).
 - `test_gemini_offline.py` checks the retry rules, the daily budget and the image cache with a clearly labelled fake Gemini client, so it uses no Gemini calls at all.
 - `test_agent_offline.py` checks the agent loop, the 6-tool-call limit, unknown tools, the evidence and link rules, budget stops, follow-up sessions, timeouts and the live stream (event order and error events). It uses a fake Gemini client and test fixtures instead of the network, so it needs no internet and no Gemini calls.
-- `test_fact_checker.py` checks the Report Fact-Checker with labelled test fixtures: matching values, rounding tolerance, a planted wrong number, a number that belongs to a different planet, derived ratios and differences, ignored call ids, list numbers and years, and the fallback when the checker crashes. It also runs the agent with a fake Gemini client to check that `fact_check` reaches `/api/agent/run`, the live stream and follow-ups. No internet, no Gemini calls.
+- `test_fact_checker.py` checks the Report Fact-Checker with labelled test fixtures: matching values, rounding tolerance, a planted wrong number, a number that belongs to a different planet, derived ratios and differences, ignored call ids, list numbers and years, and the fallback when the checker crashes. Section A7 uses sentences copied from a real run (labelled fixtures) to check that counts ("top 10"), uncertainties ("+0.05 / -0.05"), shared values and "20.35 days for <planet>" are verified, while wrong values, wrong counts and Earth's own values stay unverified. It also runs the agent with a fake Gemini client to check that `fact_check` reaches `/api/agent/run`, the live stream and follow-ups. No internet, no Gemini calls.
 - `test_agent_live.py` asks the real agent one question (real Gemini and real NASA data). It uses **up to 8 Gemini calls**, so it only runs with `$env:RUN_LIVE_GEMINI = "1"`.
 
 ## ⚠️ Never commit `backend/.env`
