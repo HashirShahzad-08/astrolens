@@ -418,6 +418,23 @@
   .recharts-symbols {
     fill: #333 !important;
   }
+  /* Radius vs period chart: filled points become black with a white edge, rings white with a
+     black edge, so shapes stay readable in ink. */
+  .rp-solid {
+    fill: #000 !important;
+    stroke: #fff !important;
+  }
+  .rp-hollow {
+    fill: #fff !important;
+    stroke: #000 !important;
+  }
+  .rp-ring,
+  .rp-earth-line {
+    stroke: #000 !important;
+  }
+  .rp-earth-label {
+    fill: #000 !important;
+  }
 }
 
 /* =====================================================================

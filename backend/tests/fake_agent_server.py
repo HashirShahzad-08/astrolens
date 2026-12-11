@@ -354,7 +354,17 @@ def exoplanets_search():
         fake_planet("FAKE-PLANET-2 c", 0.87, 12.35, None, None, None, None),
         fake_planet("FAKE-PLANET-3 d", 1.31, None, 2.4, "estimated from radius", "Mass (estimated)", 410),
         fake_planet("FAKE-PLANET-4 e", 2.6, 31.0, 7.9, "measured mass", "Mass", 350),
+        # long names (with and without spaces) to test wrapping
+        fake_planet("FAKE-PLANET-WITH-A-VERY-LONG-CATALOGUE-DESIGNATION-0001 b", 11.2, 3.5, 317.8,
+                    "minimum mass (M sin i), measured", "Msini", 1450),
+        fake_planet("FAKE PLANET with an unusually long multi word test name 2 c", 0.62, 0.74, None, None, None, None),
     ]
+    # many rows: FAKE-PLANET-ROW-05 ... 30 (made-up values, UI test only)
+    for i in range(5, 31):
+        planets.append(fake_planet(f"FAKE-PLANET-ROW-{i:02d} b", round(0.5 + (i * 0.37) % 6, 2), round(1.3 ** i, 3),
+                                   round(1 + (i * 1.7) % 40, 2) if i % 4 else None,
+                                   "estimated from radius" if i % 3 == 0 else "measured mass",
+                                   "Mass (estimated)" if i % 3 == 0 else "Mass", 200 + i * 31 if i % 5 else None))
     return {"planets": planets, "count": len(planets), "total_matches": len(planets), "sort_by": "pl_name",
             "sort_note": "FAKE DATA, UI TEST ONLY: these planets are made up.", "units": UNITS, "source": FAKE_SOURCE}
 

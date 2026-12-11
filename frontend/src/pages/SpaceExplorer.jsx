@@ -169,7 +169,7 @@ export default function SpaceExplorer() {
               <h2 id="chart-title" className="mb-4 caps text-[11px] text-fg-muted">
                 Radius against orbital period
               </h2>
-              <RadiusPeriodChart planets={planets} selected={selected} />
+              <RadiusPeriodChart planets={planets} selected={selected} sourceName={result.source?.name} />
             </section>
             <ComparePanel
               selected={selected}
