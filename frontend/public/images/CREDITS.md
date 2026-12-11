@@ -76,6 +76,19 @@ deleted from this folder when the backgrounds became plain black:
 - Hubble Whirlpool Galaxy (`PIA04230`): only 648 × 809 px.
 - Juno image of Jupiter (`PIA21376`): credited "CC BY" to a citizen scientist, which is third-party copyright.
 
+## 3D model used
+
+| Used on | Title (as listed by NASA) | NASA page | File | Credit |
+|---|---|---|---|---|
+| Home "Space Explorer" section | James Webb Space Telescope (B) | https://science.nasa.gov/3d-resources/james-webb-space-telescope-b/ | `../models/nasa-james-webb-space-telescope-b.glb` (1,004,248 bytes, unchanged) | NASA |
+
+- Downloaded on 2026-12-11 from NASA Science 3D Resources:
+  https://assets.science.nasa.gov/content/dam/science/cds/3d/resources/model/james-webb-space-telescope-%28b%29/James%20Webb%20Space%20Telescope%20%28B%29.glb
+- The page shows no copyright or third-party notice, so the NASA media usage guidelines below apply.
+- The larger "James Webb Space Telescope (A)" model (4.7 MB) was not used because of its size. No TESS or Kepler model was found in NASA's 3D Resources.
+- The file uses Draco mesh compression. It is decoded by Google's Draco decoder (Apache-2.0), which ships with three.js; the build copies it in automatically (no extra install).
+- On screen the model turns once every 60 s (a still pose on phones and with "reduce motion"). The caption says "Illustration, not live data" and links to the NASA page.
+
 ## NASA media usage guidelines
 
 Read at https://www.nasa.gov/nasa-brand-center/images-and-media/ on 2026-12-08. The key points for this project:

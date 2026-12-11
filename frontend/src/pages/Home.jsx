@@ -2,7 +2,7 @@ import { HeroSection } from '../components/home/HeroSection.jsx'
 import { HomeFooter } from '../components/home/HomeFooter.jsx'
 import { RotatingGalaxy } from '../components/decor/RotatingGalaxy.jsx'
 import { AgentTimelineDemo } from '../components/illustrations/AgentTimelineDemo.jsx'
-import { ExoplanetChartDemo } from '../components/illustrations/ExoplanetChartDemo.jsx'
+import { WebbModel } from '../components/home/WebbModel.jsx'
 import { FeatureSplit } from '../components/ui/FeatureSplit.jsx'
 import { OutlineButton } from '../components/ui/OutlineButton.jsx'
 
@@ -29,13 +29,14 @@ export default function Home() {
         <p>Upload a sky photo. AstroLens describes it, then checks real catalogues.</p>
       </FeatureSplit>
 
-      {/* 2. Exoplanet chart illustration left; text right */}
+      {/* 2. NASA 3D model of the Webb telescope left; text right (below the text on phones) */}
       <FeatureSplit
         fullScreen
+        mediaBelowOnPhones
         mediaSide="left"
         title="Space Explorer"
         action={<OutlineButton to="/space-explorer">Explore</OutlineButton>}
-        media={<ExoplanetChartDemo />}
+        media={<WebbModel />}
       >
         <p>Search and compare real exoplanets from the NASA Exoplanet Archive.</p>
       </FeatureSplit>
