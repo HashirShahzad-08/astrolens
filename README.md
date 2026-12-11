@@ -153,14 +153,33 @@ backend\.venv\Scripts\python.exe backend\tests\test_gemini_offline.py
 - `test_fact_checker.py` checks the Report Fact-Checker with labelled test fixtures: matching values, rounding tolerance, a planted wrong number, a number that belongs to a different planet, derived ratios and differences, ignored call ids, list numbers and years, and the fallback when the checker crashes. Section A7 uses sentences copied from a real run (labelled fixtures) to check that counts ("top 10"), uncertainties ("+0.05 / -0.05"), shared values and "20.35 days for <planet>" are verified, while wrong values, wrong counts and Earth's own values stay unverified. It also runs the agent with a fake Gemini client to check that `fact_check` reaches `/api/agent/run`, the live stream and follow-ups. No internet, no Gemini calls.
 - `test_agent_live.py` asks the real agent one question (real Gemini and real NASA data). It uses **up to 8 Gemini calls**, so it only runs with `$env:RUN_LIVE_GEMINI = "1"`.
 
-## Deploy for free (Render + Vercel)
+## Deploy for free (Hugging Face Space + Vercel)
 
-**Backend on Render** (blueprint: `render.yaml`): New > Blueprint > pick this repo. In the Render dashboard set these secrets:
-`GEMINI_API_KEY`, `GEMINI_MODEL`, `ALLOWED_ORIGINS` (your Vercel address, e.g. `https://astrolens.vercel.app`, comma separated for more than one), and optionally `NASA_API_KEY`.
-Everything else is preset in `render.yaml` (`GEMINI_DAILY_BUDGET`, `GEMINI_TIMEOUT_SECONDS`, `SIMBAD_TIMEOUT_SECONDS`, `SIMBAD_TAP_URLS`, `RATE_LIMIT_PROXY_HOPS`). Optional rate-limit tuning: `RATE_LIMIT_PER_MINUTE`, `RATE_LIMIT_PER_HOUR`, `RATE_LIMIT_OWN_KEY_PER_MINUTE`, `RATE_LIMIT_OWN_KEY_PER_HOUR`. See `backend/.env.example`.
-Start command: `uvicorn main:app --host 0.0.0.0 --port $PORT`. The free host sleeps when idle, so the first visit can take about a minute (the app says so and retries by itself).
+**Backend on a Hugging Face Docker Space (main route, no credit card).**
+1. Create a Space at huggingface.co/new-space: SDK **Docker**, blank template, public. Its address is `https://<your-username>-<space-name>.hf.space`.
+2. Build the clean upload folder: `python deploy/build_hf_space.py`. It creates `astrolens-hf-space` **next to** the repo (never committed), copies only what the API needs, leaves out `.env`, tests and caches, and fails if it finds a key.
+3. Push that folder to the Space with git (see "Push to the Space" below). The Space builds the Dockerfile and listens on port 7860.
+4. In the Space: **Settings > Variables and secrets**.
+   - **Secret:** `GEMINI_API_KEY`
+   - **Variables:** `GEMINI_MODEL`, `ALLOWED_ORIGINS` (your Vercel address, e.g. `https://astrolens.vercel.app`), `GEMINI_DAILY_BUDGET` = `15`, `GEMINI_TIMEOUT_SECONDS` = `90`, `SIMBAD_TIMEOUT_SECONDS` = `90`, `SIMBAD_TAP_URLS` = `https://simbad.cds.unistra.fr/simbad/sim-tap/sync,https://simbad.cfa.harvard.edu/simbad/sim-tap/sync`, `RATE_LIMIT_PROXY_HOPS` = `1`
+   - Optional: `RATE_LIMIT_PER_MINUTE` (6), `RATE_LIMIT_PER_HOUR` (40), `RATE_LIMIT_OWN_KEY_PER_MINUTE` (20), `RATE_LIMIT_OWN_KEY_PER_HOUR` (200).
+5. Free Spaces sleep when idle, so the first visit can take a while (the app says so and retries by itself).
 
-**Frontend on Vercel**: import the repo, set Root Directory to `frontend`, and set one variable: `VITE_API_URL` = your Render backend address (no key, it is public). `frontend/vercel.json` handles page reloads and caching.
+**Rate limit behind Hugging Face:** it puts several proxies in front of the app, so `RATE_LIMIT_PROXY_HOPS=1` may pick a proxy address instead of the visitor's. To check, call one rate-limited route from two different networks (e.g. Wi-Fi and phone data) until you get a 429: if the second network is blocked too, raise `RATE_LIMIT_PROXY_HOPS` by 1 (`2`, `3`...) and retry.
+
+**Push to the Space (PowerShell).** Git asks for a username and password: the password is a Hugging Face access token with **write** access that you paste yourself. Never put it in a file.
+```powershell
+cd ..\astrolens-hf-space
+git init -b main
+git add .
+git commit -m "AstroLens API"
+git remote add space https://huggingface.co/spaces/<your-username>/<space-name>
+git push --force space main
+```
+
+**Backend on Render (optional, needs a credit card):** blueprint `render.yaml` (New > Blueprint). Set secrets `GEMINI_API_KEY`, `GEMINI_MODEL`, `ALLOWED_ORIGINS` (and optionally `NASA_API_KEY`); the rest is preset in the file. Start command: `uvicorn main:app --host 0.0.0.0 --port $PORT`.
+
+**Frontend on Vercel**: import the repo, set Root Directory to `frontend`, and set one variable: `VITE_API_URL` = your backend address (the `.hf.space` address, or Render's; no key, it is public). `frontend/vercel.json` handles page reloads and caching.
 
 ## ⚠️ Never commit `backend/.env`
 
