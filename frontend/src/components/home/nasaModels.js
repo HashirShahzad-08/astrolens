@@ -8,6 +8,7 @@ export const WEBB_MODEL = {
   url: '/models/nasa-james-webb-space-telescope-b.glb',
   sizeMb: 1.0, // download size, shown while loading
   name: 'James Webb Space Telescope',
+  shortName: 'Webb',
   note: "Webb studies exoplanets, including the light that passes through some planets' atmospheres.",
   modelTitle: 'James Webb Space Telescope (B)',
   pageUrl: 'https://science.nasa.gov/3d-resources/james-webb-space-telescope-b/',
@@ -27,6 +28,7 @@ export const ISS_MODEL = {
   url: '/models/nasa-international-space-station-b.glb',
   sizeMb: 0.5,
   name: 'International Space Station',
+  shortName: 'ISS',
   note: 'An orbiting science laboratory.',
   modelTitle: 'International Space Station (ISS) (B)',
   pageUrl: 'https://science.nasa.gov/3d-resources/international-space-station-iss-b/',

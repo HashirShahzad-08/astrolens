@@ -12,6 +12,7 @@ export const SPACE_IMAGES = {
     title: 'Jupiter, Cassini global map wrapped on a sphere',
     mission: 'Cassini',
     credit: 'NASA/JPL/Space Science Institute',
+    short: 'Jupiter · NASA/JPL/Space Science Institute', // the short line under the image
     nasaPage: 'https://images.nasa.gov/details/PIA07782',
     file: 'cassini-jupiter-map',
     widths: [1280, 1920, 2560, 3600],
@@ -21,6 +22,7 @@ export const SPACE_IMAGES = {
     title: 'Whirlpool Galaxy, M51 (rotated slowly for effect)',
     mission: 'Hubble',
     credit: 'NASA, ESA, S. Beckwith (STScI), Hubble Heritage Team (STScI/AURA)',
+    short: 'M51 · NASA/ESA/Hubble', // the short line under the image (full credit in the (i) popover)
     nasaPage: 'https://images.nasa.gov/details/GSFC_20171208_Archive_e001925',
     file: 'hubble-whirlpool-galaxy',
     widths: [1280, 1920, 2500],

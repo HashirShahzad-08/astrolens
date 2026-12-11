@@ -1,7 +1,8 @@
-import { CircleAlert, ExternalLink, History, Info } from 'lucide-react'
+import { CircleAlert, History, Info } from 'lucide-react'
 import { formatNumber, formatRetrievedAt } from '../../lib/format.js'
 import { SourceLine, Value } from '../explorer/Values.jsx'
 import { UnavailableChip } from '../ui/Chips.jsx'
+import { CreditLink, MediaCredit } from '../ui/MediaCredit.jsx'
 
 // RETRIEVED FACTS: data fetched by the backend from SIMBAD and the NASA Image Library.
 // Nothing here is written by Gemini, and nothing is computed or picked by this page.
@@ -241,7 +242,7 @@ function NasaImages({ images, linksOnly }) {
             <ul className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
               {images.images.map((image) => (
                 <li key={image.nasa_id}>
-                  <a href={image.nasa_page_url} target="_blank" rel="noreferrer" className="group block">
+                  <a href={image.nasa_page_url} target="_blank" rel="noreferrer" className="group block" aria-label={`${image.title} (NASA Images)`}>
                     <div className="aspect-square overflow-hidden rounded-soft border border-transparent bg-ink-900">
                       {image.image_url ? (
                         <img
@@ -256,12 +257,21 @@ function NasaImages({ images, linksOnly }) {
                         </span>
                       )}
                     </div>
-                    <p className="mt-2 line-clamp-2 text-sm leading-snug text-fg group-hover:underline">{image.title}</p>
-                    <p className="mt-1 flex items-center gap-1 font-mono text-[10.5px] text-fg-faint">
-                      {image.date_created ? image.date_created.slice(0, 10) : 'date unavailable'}
-                      <ExternalLink aria-hidden="true" className="size-3" />
-                    </p>
                   </a>
+                  {/* One short line; the title, date and link are in the (i) popover. */}
+                  <MediaCredit
+                    short={`NASA · ${image.date_created ? image.date_created.slice(0, 4) : 'date unavailable'}`}
+                    label={`About this image: ${image.title}`}
+                    className="mt-2"
+                  >
+                    <p className="text-fg">{image.title}</p>
+                    <p className="mt-1">
+                      Created {image.date_created ? image.date_created.slice(0, 10) : 'date unavailable'} · NASA Image and Video Library
+                    </p>
+                    <p className="mt-2">
+                      <CreditLink href={image.nasa_page_url}>Open on NASA Images</CreditLink>
+                    </p>
+                  </MediaCredit>
                 </li>
               ))}
             </ul>

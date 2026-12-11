@@ -7,7 +7,7 @@ import { ImageLimitations, ImageNotes } from '../components/investigation/ImageN
 import { RotatingGalaxy } from '../components/decor/RotatingGalaxy.jsx'
 import { InvestigationDemo } from '../components/illustrations/InvestigationDemo.jsx'
 import { AiInterpretation } from '../components/investigation/AiInterpretation.jsx'
-import { AnalysisProgress } from '../components/investigation/AnalysisProgress.jsx'
+import { ProcessingStatus } from '../components/investigation/ProcessingStatus.jsx'
 import { RetrievedFacts } from '../components/investigation/RetrievedFacts.jsx'
 import { UploadPanel } from '../components/investigation/UploadPanel.jsx'
 import { OutlineButton } from '../components/ui/OutlineButton.jsx'
@@ -45,8 +45,6 @@ export default function ImageInvestigation() {
   const [fileProblem, setFileProblem] = useState(null)
   const [objectName, setObjectName] = useState('')
   const [busy, setBusy] = useState(false)
-  const [uploaded, setUploaded] = useState(false)
-  const [startedAt, setStartedAt] = useState(0)
   const [result, setResult] = useState(null)
   const [saved, setSaved] = useState(null) // was the result saved for the Report page?
   const [error, setError] = useState(null)
@@ -88,8 +86,6 @@ export default function ImageInvestigation() {
     const controller = new AbortController()
     abortRef.current = controller
     setBusy(true)
-    setUploaded(false)
-    setStartedAt(Date.now())
     setResult(null)
     setSaved(null)
     setError(null)
@@ -98,7 +94,6 @@ export default function ImageInvestigation() {
         file,
         objectName: name || null,
         userKey,
-        onUploadDone: () => setUploaded(true),
         signal: controller.signal,
       })
       setResult(data)
@@ -170,7 +165,7 @@ export default function ImageInvestigation() {
           <div ref={answerRef} className="scroll-mt-24 space-y-6">
             {error && <ErrorBox error={error} onOpenSettings={openSettings} />}
             {busy ? (
-              <AnalysisProgress uploaded={uploaded} startedAt={startedAt} />
+              <ProcessingStatus previewUrl={previewUrl} />
             ) : ai ? (
               <AiInterpretation
                 ai={ai}

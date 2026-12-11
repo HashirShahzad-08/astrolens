@@ -64,8 +64,8 @@
   --animate-planet-spin: planet-spin 60s linear infinite;
   /* Rotating galaxy: one turn every 60 s, anticlockwise so its arms trail. */
   --animate-galaxy-spin: galaxy-spin 60s linear infinite;
-  /* Illustrations: a scan line moving down over a thumbnail. */
-  --animate-scan: scan 1s ease-in-out infinite;
+  /* Processing status: three dots fading in turn ("Looking…"). */
+  --animate-dot: dot 1.4s ease-in-out infinite;
 
   @keyframes pulse-ring {
     0% {
@@ -93,20 +93,17 @@
     }
   }
 
-  @keyframes scan {
-    0% {
-      top: 0%;
-      opacity: 0;
+  @keyframes dot {
+    0%,
+    80%,
+    100% {
+      opacity: 0.25;
     }
-    15%,
-    85% {
+    40% {
       opacity: 1;
     }
-    100% {
-      top: 100%;
-      opacity: 0;
-    }
   }
+
 }
 
 /* ---------- Page-wide base styles ---------- */

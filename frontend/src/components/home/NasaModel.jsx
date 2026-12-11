@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMediaQuery } from '../../hooks/useMediaQuery.js'
+import { CreditLink, MediaCredit } from '../ui/MediaCredit.jsx'
 
 // A NASA 3D model turning slowly (drawn by modelScene.js), with its caption and credit.
 // Used on Home; the models and their settings are in nasaModels.js.
@@ -9,9 +10,9 @@ import { useMediaQuery } from '../../hooks/useMediaQuery.js'
 //   - Phones and "reduce motion": the same model, drawn once in a still pose.
 //   - No WebGL, or the model fails to load: a short note with a link to NASA's model page
 //     (never an empty panel).
-// The caption and credit are always shown.
+// A short credit line is always shown; the full caption and credit open from its (i) button.
 //
-// Props: url (.glb file), sizeMb (its download size), name, note (one factual line), modelTitle and pageUrl (credit),
+// Props: url (.glb file), sizeMb (its download size), name, shortName (for the short credit line), note (one factual line), modelTitle and pageUrl (credit),
 // look (framing and light settings).
 
 function hasWebGL() {
@@ -24,7 +25,7 @@ function hasWebGL() {
   }
 }
 
-export function NasaModel({ url, sizeMb, name, note, modelTitle, pageUrl, look }) {
+export function NasaModel({ url, sizeMb, name, shortName, note, modelTitle, pageUrl, look }) {
   const boxRef = useRef(null)
   const holderRef = useRef(null)
   const phone = useMediaQuery('(max-width: 767px)')
@@ -107,15 +108,15 @@ export function NasaModel({ url, sizeMb, name, note, modelTitle, pageUrl, look }
           </p>
         )}
       </div>
-      <figcaption className="mt-4 max-w-md text-center text-[12px] leading-relaxed text-fg-muted">
-        NASA 3D model of the {name}. {note} Illustration, not live data.
-        <span className="mt-1 block font-mono text-[10px] text-fg-faint">
-          Model: &ldquo;{modelTitle}&rdquo; &middot;{' '}
-          <a href={pageUrl} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-fg">
-            NASA Science 3D Resources
-          </a>{' '}
-          &middot; NASA
-        </span>
+      {/* One short line; the full caption and credit are in the (i) popover. */}
+      <figcaption className="mt-4 text-center">
+        <MediaCredit short={`${shortName} · NASA · 3D illustration`} label={`About the ${name} 3D model`}>
+          <p className="text-fg">NASA 3D model of the {name}.</p>
+          <p className="mt-1">{note} Illustration, not live data.</p>
+          <p className="mt-2">
+            Model: &ldquo;{modelTitle}&rdquo; &middot; <CreditLink href={pageUrl}>NASA Science 3D Resources</CreditLink> &middot; NASA
+          </p>
+        </MediaCredit>
       </figcaption>
     </figure>
   )
