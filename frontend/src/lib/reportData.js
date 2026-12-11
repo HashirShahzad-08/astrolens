@@ -88,3 +88,41 @@ export function planetsFromRetrieved(retrievedData) {
   }
   return [...byName.values()]
 }
+
+/** The text of one report part, by the fact-checker's section name ("summary", "finding 2", "comparison note 1"). */
+export function reportSectionText(report, section) {
+  if (section === 'summary') return report?.summary ?? ''
+  const [, kind, number] = section.match(/^(finding|comparison note) (\d+)$/) ?? []
+  if (kind === 'finding') return report?.findings?.[number - 1]?.statement ?? ''
+  if (kind === 'comparison note') return report?.comparison_notes?.[number - 1] ?? ''
+  return ''
+}
+
+/**
+ * The sentence around a number, cut to about `max` characters, as { before, number, after }.
+ * Sentences end at ". " "! " "? " (a decimal point such as "1.02" is not an end).
+ */
+export function snippetAround(text, start, end, max = 120) {
+  const sentenceStart = Math.max(0, ...[...text.slice(0, start).matchAll(/[.!?;]\s+/g)].map((m) => m.index + m[0].length))
+  const next = text.slice(end).search(/[.!?;](\s|$)/)
+  const sentenceEnd = next < 0 ? text.length : end + next + 1
+  let before = text.slice(sentenceStart, start)
+  let after = text.slice(end, sentenceEnd)
+  const room = Math.max(20, Math.floor((max - (end - start)) / 2))
+  if (before.length > room) before = `…${before.slice(-room).replace(/^\S*\s/, '')}`
+  if (after.length > room) after = `${after.slice(0, room).replace(/\s\S*$/, '')}…`
+  return { before, number: text.slice(start, end), after }
+}
+
+/** A short reason for an UNVERIFIED number, from the checker's note (the full note is shown too). */
+export function unverifiedReason(note = '') {
+  if (/matches .* instead/i.test(note)) return "matches another planet's value or another quantity"
+  if (/unit the retrieved data does not use/i.test(note)) return 'written in a unit the retrieved data does not use'
+  if (/no object or quantity is named/i.test(note)) return 'no planet or quantity named nearby, so it cannot be tied to a value'
+  return 'not found for that planet and quantity'
+}
+
+/** The HTML id of a checked number's mark, so the unverified list can jump to it. */
+export function numberMarkId(idPrefix, section, number) {
+  return `fc-${String(idPrefix ?? 'r').replace(/[^\w-]/g, '')}-${section.replace(/\s+/g, '-')}-${number.start ?? number.text}`
+}

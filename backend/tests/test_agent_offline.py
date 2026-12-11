@@ -46,7 +46,7 @@ from google.genai import errors, types  # noqa: E402
 import agent  # noqa: E402
 import gemini_client  # noqa: E402
 import main  # noqa: E402
-from schemas import AgentReport, Finding  # noqa: E402
+from schemas import AgentReport, Finding, apply_report_rules  # noqa: E402
 from tools import exoplanets, nasa_images, simbad  # noqa: E402
 
 REAL_KEYS = [v for k, v in dotenv_values(BACKEND / ".env").items() if k.endswith("_KEY") and v and len(v) >= 8]
@@ -539,6 +539,114 @@ check("the system instruction contains the new honesty rules",
           ("estimated from a mass-radius relation, not directly measured",
            "method not stated in the retrieved data", "st_spectype", '"Interpretation:"',
            'sort_by="closest_to_earth_radius"', "uncertainties")))
+
+# ---------- 9b. negated "measured" and complete rankings (regressions from the first real report) ----------
+print("\nNEGATED 'MEASURED' AND COMPLETE RANKINGS")
+# TEST DATA ONLY: rows copied from the scenario in the first real AI Scientist report (real planet
+# names, values as reported there). They exist only in this script and are never used by the app.
+MR_BASIS = "estimated from a mass-radius relation, not directly measured"
+
+
+def test_row(name, radius, mass=None, provenance=None):
+    basis = None
+    if mass is not None:
+        basis = MR_BASIS if provenance == "M-R relationship" else ("measured mass" if provenance == "Mass" else None)
+    return {"pl_name": name, "hostname": name.rsplit(" ", 1)[0], "pl_rade": radius, "pl_bmasse": mass,
+            "pl_bmassprov": provenance, "mass_basis": basis, "st_spectype": None}
+
+
+SCENARIO = [  # the 10 search results, sorted by closeness to 1.0 Earth radius
+    test_row("EPIC 201833600 c", 1.0, 0.972, "M-R relationship"),
+    test_row("EPIC 206215704 b", 1.0, 0.972, "M-R relationship"),
+    test_row("K2-229 b", 1.0, 0.972, "M-R relationship"),
+    test_row("K2-239 c", 1.0, 0.972, "M-R relationship"),
+    test_row("Kepler-1417 b", 1.0, 0.972, "M-R relationship"),
+    test_row("Kepler-1464 c", 1.0, 0.972, "M-R relationship"),
+    test_row("Kepler-392 b", 1.0, 0.972, "M-R relationship"),
+    test_row("TOI-2267 b", 1.0, 0.972, "M-R relationship"),
+    test_row("Kepler-1800 b", 0.997, 0.97, "M-R relationship"),
+    test_row("TOI-214 b", 0.996, 0.8, "Mass"),
+]
+
+
+def run_rules(findings=(), summary="TEST summary.", comparison_notes=(), planets=SCENARIO):
+    report = AgentReport(title="TEST", summary=summary,
+                         findings=[Finding(statement=t, kind="retrieved", evidence=["call_1"]) for t in findings],
+                         comparison_notes=list(comparison_notes), missing_data=[], limitations=[],
+                         suggested_follow_ups=[])
+    return apply_report_rules(report, {"call_1"}, set(), {"call_1": copy.deepcopy(planets)})
+
+
+EXACT_SENTENCE = ("EPIC 201833600 c, EPIC 206215704 b, K2-229 b, K2-239 c and Kepler-1417 b all have radii of "
+                  "1.0 Earth radii; their masses are estimated from a mass-radius relation rather than directly measured.")
+NEGATED = [
+    EXACT_SENTENCE,
+    "The mass of EPIC 201833600 c (0.972 Earth masses) is not directly measured.",
+    "The mass of EPIC 201833600 c is not measured.",
+    "EPIC 201833600 c's mass comes from a model instead of being measured.",
+    "EPIC 201833600 c has an unmeasured mass; the archive gives a model value.",
+    "The mass of EPIC 201833600 c is estimated, not measured.",
+    "The mass of EPIC 201833600 c has never been measured.",
+    "The mass of EPIC 201833600 c hasn't been measured.",
+]
+for sentence in NEGATED:
+    fixed, notes = run_rules(findings=[sentence])
+    check(f"negation is no claim: '{sentence[-48:]}'",
+          fixed.findings[0].statement == sentence and not any("called a mass 'measured'" in n for n in notes),
+          "; ".join(notes)[:120])
+fixed, notes = run_rules(summary=EXACT_SENTENCE)
+check("the exact sentence from the real report, in the SUMMARY, is left alone too",
+      fixed.summary == EXACT_SENTENCE and not any("measured" in n for n in notes))
+
+WRONG = [
+    ("EPIC 201833600 c has a measured mass of 0.972 Earth masses.", "EPIC 201833600 c"),
+    ("Kepler-1800 b's mass was measured at 0.97 Earth masses.", "Kepler-1800 b"),
+    # a negation in ANOTHER clause does not hide the claim
+    ("TOI-214 b is not the largest; K2-229 b has a measured mass of 0.972 Earth masses.", "K2-229 b"),
+]
+for sentence, planet in WRONG:
+    fixed, notes = run_rules(findings=[sentence])
+    check(f"real wrong claim still caught: '{sentence[:50]}'",
+          MR_BASIS in fixed.findings[0].statement and any(f"for {planet} the archive gives" in n for n in notes),
+          "; ".join(notes)[:120])
+fixed, notes = run_rules(findings=["TOI-214 b has a measured mass of 0.8 Earth masses."])
+check("a correct 'measured' (provenance 'Mass') is still left alone",
+      fixed.findings[0].statement == "TOI-214 b has a measured mass of 0.8 Earth masses." and not notes, str(notes))
+fixed, notes = run_rules(findings=["TOI-214 b has a measured mass of 0.8 Earth masses, while K2-229 b's mass is "
+                                   "estimated, not measured."])
+check("measured claim for one planet + negation for another: no false correction",
+      not any("called a mass 'measured'" in n for n in notes), str(notes))
+
+# The ranking from the real report: 5 of the 8 planets at exactly 1.0, then TOI-214 b (0.996).
+REAL_NOTES = [
+    "EPIC 201833600 c, EPIC 206215704 b, K2-229 b, K2-239 c and Kepler-1417 b share an exact tie for rank 1 "
+    "(radius 1.0 Earth radii).",
+    "TOI-214 b ranks next, with a radius of 0.996 Earth radii.",
+]
+fixed, notes = run_rules(comparison_notes=REAL_NOTES)
+ranking = [n for n in notes if "not mentioned in the ranking" in n]
+check("incomplete ranking -> a backend note", len(ranking) == 1, ranking[0][:150] if ranking else str(notes))
+check("... naming exactly the 3 other planets at 1.0 and Kepler-1800 b (0.997, closer than TOI-214 b)",
+      ranking and ranking[0].startswith("Comparison notes: retrieved planets not mentioned in the ranking: "
+                                        "Kepler-1464 c, Kepler-392 b, TOI-2267 b, Kepler-1800 b ("))
+check("... and the report text is not changed", fixed.comparison_notes == REAL_NOTES)
+
+COMPLETE_NOTES = [
+    "EPIC 201833600 c, EPIC 206215704 b, K2-229 b, K2-239 c, Kepler-1417 b, Kepler-1464 c, Kepler-392 b and "
+    "TOI-2267 b share an exact tie for rank 1 (1.0 Earth radii).",
+    "Kepler-1800 b (0.997) ranks next, then TOI-214 b (0.996).",
+]
+fixed, notes = run_rules(comparison_notes=COMPLETE_NOTES)
+check("complete ranking (all 10 named) -> no note", not any("not mentioned in the ranking" in n for n in notes), str(notes))
+fixed, notes = run_rules(comparison_notes=["Kepler-1800 b ranks first, ahead of TOI-214 b."],
+                         planets=[r for r in SCENARIO if r["pl_rade"] < 1.0])
+check("only the planets that were retrieved count (2 retrieved, both named) -> no note",
+      not any("not mentioned in the ranking" in n for n in notes), str(notes))
+fixed, notes = run_rules(comparison_notes=["TOI-214 b has the largest mass of these planets."])
+check("no rank or tie words -> no ranking check", not any("not mentioned in the ranking" in n for n in notes))
+check("rule 13 (complete rankings) is in the system and report instructions",
+      "Never write \"ranks next\" or \"shares rank 1\" unless all retrieved planets were considered" in agent.SYSTEM_INSTRUCTION
+      and "rule 13" in agent.REPORT_INSTRUCTIONS)
 
 # ---------- 10. timeouts: never crash the run ----------
 print("\nTIMEOUTS")

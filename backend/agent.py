@@ -103,6 +103,7 @@ Rules:
 10. Spectral types (for example K dwarf, M dwarf, G-type star) may be stated as facts only if st_spectype was retrieved for that star (not null). Otherwise any such statement is an interpretation and must be labelled as one.
 11. In the summary and comparison notes, start every sentence that is not directly supported by retrieved data with "Interpretation:".
 12. When ranking or tying planets, compare the differences with the reported measurement uncertainties. If two values are within each other's uncertainty, say so (for example "the difference is smaller than the measurement uncertainty"), and never present a ranking among such values as a clear order.
+13. When ranking or tying planets, include every planet from the retrieved search results that has an equal or better value for that quantity, or state clearly which retrieved planets were left out of the comparison and why. Never write "ranks next" or "shares rank 1" unless all retrieved planets were considered.
 
 Tool tips:
 - search_exoplanets sorts ALL matching planets, then returns the first `limit`. When the user asks for the planets closest to Earth in size, use sort_by="closest_to_earth_radius", and say that the ranking only covers the planets that match the filters and is cut at the search limit (see the result's sort_note and total_matches). compare_exoplanets can then compare the top candidates in detail (ratios, ties, mass notes).
@@ -123,6 +124,7 @@ REPORT_INSTRUCTIONS = """Write the final research report as JSON that matches th
 - In summary and comparison_notes, start each sentence not directly supported by retrieved data with "Interpretation:".
 - If compare_exoplanets reports ties or mass_notes, mention them (ties are exact at full precision, not rounding).
 - Rankings and ties (rule 12): when the differences between planets are smaller than their measurement uncertainties, say so, and do not present that order as clear.
+- Rankings and ties (rule 13): include every retrieved planet with an equal or better value (for example every search result at least as close to 1.0 Earth radius), or say which retrieved planets were left out and why. Do not write "ranks next" or "shares rank 1" unless all retrieved planets were considered.
 - missing_data: values that were null or unavailable, and tools that failed.
 - limitations: what this data cannot show (for example that a search returned only a sample).
 - suggested_follow_ups: 2-4 short follow-up questions.

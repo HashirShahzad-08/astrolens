@@ -41,6 +41,7 @@ export function ResearchReport({ turn, knownStepIds, onEvidence, onFollowUp, onO
             report={report}
             retrievedData={turn.retrieved_data ?? {}}
             factCheck={turn.fact_check}
+            idPrefix={turn.id}
             knownStepIds={knownStepIds}
             onEvidence={onEvidence}
             onFollowUp={onFollowUp}
@@ -79,7 +80,7 @@ function Block({ title, children }) {
   )
 }
 
-function ReportBody({ report, retrievedData, factCheck, knownStepIds, onEvidence, onFollowUp, busy }) {
+function ReportBody({ report, retrievedData, factCheck, idPrefix, knownStepIds, onEvidence, onFollowUp, busy }) {
   const planets = planetsFromRetrieved(retrievedData)
   return (
     <>
@@ -92,6 +93,8 @@ function ReportBody({ report, retrievedData, factCheck, knownStepIds, onEvidence
         <CheckedText
           text={report.summary}
           numbers={checkedNumbersFor(factCheck, 'summary')}
+          idPrefix={idPrefix}
+          section="summary"
           className="mt-3 leading-relaxed text-fg-muted"
         />
         <div className="mt-3">
@@ -99,7 +102,7 @@ function ReportBody({ report, retrievedData, factCheck, knownStepIds, onEvidence
           <span className="ml-2 text-xs text-fg-faint">Title and summary are written by Gemini.</span>
         </div>
         <div className="mt-4">
-          <FactCheckBar factCheck={factCheck} />
+          <FactCheckBar factCheck={factCheck} report={report} idPrefix={idPrefix} />
         </div>
       </div>
 
@@ -116,6 +119,8 @@ function ReportBody({ report, retrievedData, factCheck, knownStepIds, onEvidence
                 <CheckedText
                   text={finding.statement}
                   numbers={checkedNumbersFor(factCheck, `finding ${index + 1}`)}
+                  idPrefix={idPrefix}
+                  section={`finding ${index + 1}`}
                   className={cn('leading-relaxed', finding.kind === 'retrieved' ? 'text-fg' : 'text-fg-muted')}
                 />
                 {finding.evidence?.length > 0 && (
@@ -160,6 +165,8 @@ function ReportBody({ report, retrievedData, factCheck, knownStepIds, onEvidence
                   as="span"
                   text={note}
                   numbers={checkedNumbersFor(factCheck, `comparison note ${index + 1}`)}
+                  idPrefix={idPrefix}
+                  section={`comparison note ${index + 1}`}
                 />
               </li>
             ))}

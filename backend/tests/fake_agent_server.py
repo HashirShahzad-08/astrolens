@@ -134,12 +134,16 @@ def fake_report(question: str, session_id: str, steps: list[dict], checker_fails
             # a number that belongs to another planet (UNVERIFIED, the note says which)
             {"statement": "FAKE: FAKE-PLANET-3 d has a radius of 0.87 Earth radii.", "kind": "retrieved",
              "evidence": [ok_ids[0]]},
+            # a unit the archive never uses (UNVERIFIED: light-years, the data gives parsecs)
+            {"statement": "FAKE: FAKE-PLANET-1 b is about 132 light-years away.", "kind": "retrieved",
+             "evidence": [ok_ids[1]]},
             {"statement": "FAKE: its short period suggests it orbits close to its star.", "kind": "interpretation",
              "evidence": [ok_ids[1]]},
         ],
         "comparison_notes": [
             # DERIVED: 1.31 / 0.87 and 1.02 - 0.87
-            "FAKE: FAKE-PLANET-3 d is 1.51 times larger than FAKE-PLANET-2 c.",
+            # DERIVED 1.51, then an UNVERIFIED period (FAKE-PLANET-3 d has no period in the FAKE data)
+            "FAKE: FAKE-PLANET-3 d is 1.51 times larger than FAKE-PLANET-2 c and orbits in 30 days.",
             "FAKE: FAKE-PLANET-1 b is 0.15 Earth radii larger than FAKE-PLANET-2 c, which is smaller than "
             "the stated uncertainties allow us to rank clearly.",
         ],
@@ -154,7 +158,10 @@ def fake_report(question: str, session_id: str, steps: list[dict], checker_fails
         ok_ids[1]: {"tool": "get_exoplanet_details", "arguments": steps[1]["arguments"],
                     "result": {"found": True, "planet": copy.deepcopy(planets[0])}, "source": FAKE_SOURCE},
     }
-    notes = ["FAKE note: a link that was not in the tool results was removed."]
+    notes = ["FAKE note: a link that was not in the tool results was removed.",
+             "FAKE note: Comparison notes: retrieved planets not mentioned in the ranking: FAKE-PLANET-9 z "
+             "(their radius is as close to 1.0 Earth radius as the ranked planets, or closer), so the ranking "
+             "or tie described there may be incomplete."]
     if checker_fails:  # the REAL failure path: a broken input makes the checker raise inside safe_fact_check
         fact_check, note = fact_checker.safe_fact_check({**report, "findings": 5}, retrieved)
     else:

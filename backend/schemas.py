@@ -4,6 +4,7 @@ are enforced IN CODE on Gemini's answer, not just in the prompt.
 """
 
 import re
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel
@@ -183,6 +184,15 @@ def _remove_unknown_urls(text: str, allowed: set[str], notes: list[str]) -> str:
 SPECTRAL_CLASS = re.compile(r"\b[OBAFGKM](?:\d(?:\.\d)?)?[\s-]?(?:dwarfs?|type|class|stars?|V)\b")
 SPECTRAL_WORDS = re.compile(r"\b(?:red|orange|yellow) dwarfs?\b|\bsun-like stars?\b", re.IGNORECASE)
 MEASURED_MASS = re.compile(r"\bmeasured\b", re.IGNORECASE)
+# Words just before "measured" that turn it into a NEGATIVE ("rather than directly measured",
+# "not measured", "instead of being measured", "estimated, not measured"). Only the few words
+# right before "measured" in the same clause are looked at. ("unmeasured" is a different word
+# and never matches "measured" above.)
+NEGATED_MEASURED = re.compile(
+    r"(?:\bnot\b|n't\b|\bnever\b|\bnor\b|\bno\b|\brather than\b|\binstead of\b|\bwithout\b|\bnot been\b)"
+    r"(?:[\s-]+(?:being|been|be|directly|actually|independently|yet|a|an|the|truly))*[\s-]*$",
+    re.IGNORECASE,
+)
 # Mass provenance values (pl_bmassprov) that are measurements; anything else is not.
 MEASURED_PROVENANCE = {"Mass", "Msini", "Msin(i)/sin(i)"}
 
@@ -203,12 +213,43 @@ def _spectral_type_supported(text: str, planets: list[dict]) -> bool:
     return any(p.get("st_spectype") for p in about)
 
 
+# Clause boundaries inside a sentence: ";" ":" "(" ")" and ", but / and / while / whereas".
+CLAUSE_BREAK = re.compile(r"[;:()]|,\s*(?:but|and|while|whereas)\b|\s(?:while|whereas)\s")
+
+
+def _measured_claims(sentence: str) -> list[str]:
+    """The clauses of a sentence that call a MASS "measured" in a positive way.
+
+    "has a measured mass of 0.972 Earth masses"            -> claim
+    "estimated from a mass-radius relation rather than
+     directly measured" / "not measured" / "unmeasured"    -> no claim (negated)
+    """
+    if "mass" not in sentence.lower():
+        return []
+    claims = []
+    for clause in CLAUSE_BREAK.split(sentence):
+        for match in MEASURED_MASS.finditer(clause):
+            if not NEGATED_MEASURED.search(clause[:match.start()][-40:]):
+                claims.append(clause)
+                break
+    return claims
+
+
 def _fix_mass_wording(text: str, planets: list[dict], notes: list[str], where: str) -> str:
     """If the text calls a mass "measured" but the data says it was estimated (or does not say
-    how it was obtained), add the correct wording from the data's provenance."""
-    if not (MEASURED_MASS.search(text) and "mass" in text.lower()):
-        return text
-    for planet in _mentioned(text, planets) or planets:
+    how it was obtained), add the correct wording from the data's provenance.
+
+    Only clauses that really CLAIM a measured mass count (a negation such as "not directly
+    measured" is no claim). The planets checked are the ones that clause names, else the ones
+    its sentence names, else the ones named elsewhere in the text."""
+    context = _mentioned(text, planets) or planets
+    flagged = []
+    for sentence in _sentences(text):
+        for clause in _measured_claims(sentence):
+            for planet in _mentioned(clause, planets) or _mentioned(sentence, planets) or context:
+                if planet not in flagged:
+                    flagged.append(planet)
+    for planet in flagged:
         if planet.get("pl_bmasse") is None or planet.get("pl_bmassprov") in MEASURED_PROVENANCE:
             continue
         basis = planet.get("mass_basis") or "mass value (method not stated in the retrieved data)"
@@ -218,6 +259,47 @@ def _fix_mass_wording(text: str, planets: list[dict], notes: list[str], where: s
         notes.append(f"{where}: called a mass 'measured', but for {planet['pl_name']} the archive gives "
                      f"'{planet.get('pl_bmassprov') or 'no provenance'}'; the correct wording was added.")
     return text
+
+
+RANK_WORDS = re.compile(r"\b(?:rank(?:s|ed|ing)?|tie[sd]?|tying|closest|next closest|ranks? next)\b", re.IGNORECASE)
+
+
+def _names_in(text: str, names: list[str]) -> set[str]:
+    """Planet names that appear in the text ('K2-229 b' also matches 'K2-229b'), whole names only."""
+    found = set()
+    for name in names:
+        pattern = r"(?<![\w-])" + r"\s*".join(re.escape(part) for part in name.split()) + r"(?![\w-])"
+        if re.search(pattern, text, re.IGNORECASE):
+            found.add(name)
+    return found
+
+
+def check_ranking_completeness(comparison_notes: list[str], planets: list[dict]) -> str | None:
+    """A ranking/tie claim about closeness to 1.0 Earth radius must not silently skip planets.
+
+    If the comparison notes rank or tie planets, every retrieved planet whose |radius - 1.0| is
+    equal to or smaller than that of a planet named in the notes should be named too. Returns a
+    note listing the ones that are not (or None). Exact decimals: 1.0 and 0.996 are compared as
+    written by the archive, never as rounded floats. The report text is not changed."""
+    text = " ".join(comparison_notes)
+    if not RANK_WORDS.search(text):
+        return None
+    by_name = {}
+    for planet in planets:  # each planet once, only those with a radius
+        if planet.get("pl_name") and planet.get("pl_rade") is not None:
+            by_name.setdefault(planet["pl_name"], planet)
+    distance = {name: abs(Decimal(str(p["pl_rade"])) - Decimal("1.0")) for name, p in by_name.items()}
+    ranked = _names_in(text, list(by_name))
+    if not ranked:
+        return None
+    widest = max(distance[name] for name in ranked)  # the least close planet that was ranked
+    left_out = sorted((name for name in by_name if name not in ranked and distance[name] <= widest),
+                      key=lambda name: (distance[name], name))
+    if not left_out:
+        return None
+    return ("Comparison notes: retrieved planets not mentioned in the ranking: " + ", ".join(left_out)
+            + " (their radius is as close to 1.0 Earth radius as the ranked planets, or closer), "
+              "so the ranking or tie described there may be incomplete.")
 
 
 def _sentences(text: str) -> list[str]:
@@ -258,6 +340,8 @@ def apply_report_rules(
     5. Spectral types: a "retrieved" finding naming a spectral type with no retrieved st_spectype
        becomes an "interpretation"; in the summary and comparison notes the sentence is
        labelled "Interpretation:".
+    6. Rankings: if the comparison notes rank or tie planets by closeness to 1.0 Earth radius but
+       leave out retrieved planets that are just as close (or closer), a note lists them.
     """
     report = report.model_copy(deep=True)
     notes: list[str] = []
@@ -314,5 +398,10 @@ def apply_report_rules(
             )
         findings.append(finding)
     report.findings = findings
+
+    # 6. Rankings: retrieved planets at least as close to 1.0 Earth radius but left out (note only).
+    ranking_note = check_ranking_completeness(report.comparison_notes, all_planets)
+    if ranking_note:
+        notes.append(ranking_note)
 
     return report, list(dict.fromkeys(notes))  # no repeated notes

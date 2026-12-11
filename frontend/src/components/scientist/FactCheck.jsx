@@ -1,7 +1,14 @@
 import { useState } from 'react'
-import { Check, CircleAlert, ShieldCheck, TriangleAlert, X } from 'lucide-react'
+import { Check, ChevronDown, CircleAlert, ShieldCheck, TriangleAlert, X } from 'lucide-react'
 import { cn } from '../../lib/cn.js'
-import { fieldName, splitByNumbers } from '../../lib/reportData.js'
+import {
+  fieldName,
+  numberMarkId,
+  reportSectionText,
+  snippetAround,
+  splitByNumbers,
+  unverifiedReason,
+} from '../../lib/reportData.js'
 import { formatNumber } from '../../lib/format.js'
 
 // The Report Fact-Checker on the page. The checking itself happens in the AstroLens BACKEND
@@ -17,8 +24,13 @@ const STATUS = {
   unverified: { label: 'Unverified', className: 'bg-warn-400/15 px-0.5 text-warn-200' },
 }
 
+// A short amber outline around a number the reader jumped to from the unverified list.
+// (An inline style, because React rewrites the button's classes when its details open.)
+const FLASH_MS = 1800
+
 // ---------- the bar at the top of the report ----------
-export function FactCheckBar({ factCheck }) {
+// report + idPrefix are used by the "Show N unverified numbers" list (snippets and jump links).
+export function FactCheckBar({ factCheck, report, idPrefix }) {
   if (!factCheck) return null
 
   if (!factCheck.ok) {
@@ -76,13 +88,101 @@ export function FactCheckBar({ factCheck }) {
         retrieved data, not that the sentence around it is right. Hover or tap a marked number for details.
         {ignored > 0 && ` ${ignored} number${ignored === 1 ? ' was' : 's were'} not checked (call ids, list numbers, years).`}
       </p>
+      {unverified > 0 && <UnverifiedList factCheck={factCheck} report={report} idPrefix={idPrefix} />}
+    </div>
+  )
+}
+
+// "Show N unverified numbers": each one with its sentence and the checker's reason (closed at first).
+function UnverifiedList({ factCheck, report, idPrefix }) {
+  const [open, setOpen] = useState(false)
+  const [notShown, setNotShown] = useState(null) // id of an entry whose number is in a folded section
+  const items = factCheck.sections.flatMap((section) =>
+    section.numbers
+      .filter((number) => number.status === 'unverified')
+      .map((number) => ({ section: section.section, number })),
+  )
+
+  // Scroll to the number in the report, open its details and outline it briefly.
+  function jumpTo(id) {
+    const mark = document.getElementById(id)
+    if (!mark) {
+      setNotShown(id) // its section is folded away
+      return
+    }
+    setNotShown(null)
+    mark.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    mark.focus({ preventScroll: true })
+    if (mark.getAttribute('aria-expanded') !== 'true') mark.click()
+    mark.style.outline = '2px solid var(--color-warn-300)'
+    mark.style.outlineOffset = '2px'
+    setTimeout(() => {
+      mark.style.outline = ''
+      mark.style.outlineOffset = ''
+    }, FLASH_MS)
+  }
+
+  return (
+    <div className="mt-3 border-t border-hairline pt-3">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className="inline-flex items-center gap-1.5 text-xs text-warn-300 hover:text-warn-200"
+      >
+        <ChevronDown aria-hidden="true" className={cn('size-3.5 transition-transform', open && 'rotate-180')} />
+        {open ? 'Hide' : 'Show'} {items.length} unverified number{items.length === 1 ? '' : 's'}
+      </button>
+      {open && (
+        <ul className="mt-2 space-y-2">
+          {items.map(({ section, number }) => {
+            const id = numberMarkId(idPrefix, section, number)
+            const text = reportSectionText(report, section)
+            const snippet =
+              text.slice(number.start, number.end) === number.text
+                ? snippetAround(text, number.start, number.end)
+                : { before: '', number: number.text, after: '' }
+            return (
+              <li key={id}>
+                <button
+                  type="button"
+                  onClick={() => jumpTo(id)}
+                  title="Show this number in the report"
+                  className="w-full border border-warn-400/30 bg-warn-400/[0.05] p-2.5 text-left transition-colors hover:border-warn-400/60"
+                >
+                  <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                    <span className="inline-flex items-center gap-1 bg-warn-400/15 px-1 font-mono text-sm text-warn-200">
+                      {number.text}
+                      <TriangleAlert aria-hidden="true" className="size-3 text-warn-300" />
+                    </span>
+                    <span className="text-xs text-warn-300">{unverifiedReason(number.note)}</span>
+                    <span className="font-mono text-[10.5px] text-fg-faint">in {section}</span>
+                  </span>
+                  <span className="mt-1 block text-xs leading-relaxed text-fg-muted">
+                    “{snippet.before}
+                    <span className="text-warn-200">{snippet.number}</span>
+                    {snippet.after}”
+                  </span>
+                  {number.note && <span className="mt-1 block text-[11px] leading-relaxed text-fg-faint">{number.note}</span>}
+                  {notShown === id && (
+                    <span className="mt-1 block text-[11px] text-warn-300">
+                      This part of the report is folded away: open its section to see the number in place.
+                    </span>
+                  )}
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
     </div>
   )
 }
 
 // ---------- report text with its checked numbers marked ----------
 // The text itself is never changed: it is only cut into pieces around the numbers.
-export function CheckedText({ text, numbers, as: Tag = 'p', className }) {
+// idPrefix + section give each mark an id, so the unverified list can jump to it.
+export function CheckedText({ text, numbers, as: Tag = 'p', className, idPrefix, section }) {
   const [active, setActive] = useState(null) // { index, pinned }: which number's details are shown
   const pieces = splitByNumbers(text ?? '', numbers ?? [])
   const shown = active ? pieces[active.index]?.number : null
@@ -104,6 +204,7 @@ export function CheckedText({ text, numbers, as: Tag = 'p', className }) {
           piece.number ? (
             <NumberMark
               key={index}
+              id={section ? numberMarkId(idPrefix, section, piece.number) : undefined}
               piece={piece}
               open={active?.index === index}
               onEnter={() => hover(index, true)}
@@ -120,10 +221,11 @@ export function CheckedText({ text, numbers, as: Tag = 'p', className }) {
   )
 }
 
-function NumberMark({ piece, open, onEnter, onLeave, onToggle }) {
+function NumberMark({ id, piece, open, onEnter, onLeave, onToggle }) {
   const status = STATUS[piece.number.status] ?? STATUS.unverified
   return (
     <button
+      id={id}
       type="button"
       onMouseEnter={onEnter}
       onMouseLeave={onLeave}
