@@ -13,10 +13,12 @@
 //   - destroy() frees everything; every call builds on a brand-new canvas (safe for React's
 //     StrictMode, which builds, destroys and builds again in development).
 import {
+  ACESFilmicToneMapping,
   Box3,
   DirectionalLight,
   Group,
   HemisphereLight,
+  PMREMGenerator,
   PerspectiveCamera,
   SRGBColorSpace,
   Scene,
@@ -25,12 +27,23 @@ import {
 } from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 
 const MODEL_URL = '/models/nasa-james-webb-space-telescope-b.glb'
 // The model is compressed with Draco. DRACOLoader brings its own decoder files (Vite copies them into the build).
 const SECONDS_PER_TURN = 60
 const FPS = 30
 const TILT = 0.35 // radians: a three-quarter view from slightly above
+const START_ANGLE = -0.6 // radians: a pleasant starting angle (also the still pose)
+const ZOOM = 1.18 // the model is drawn about 18% larger than a plain "fits at any angle" circle...
+const MARGIN = 1.02 // ...but never so large that any part leaves the frame (2% spare)
+const LOWER = 0.1 // move the model down by this share of its size, so the gold mirror sits near the middle
+
+// Look of the surfaces (the model file itself is not changed; only how shiny each part is).
+// envMap = how strongly a part reflects the soft "studio" around it.
+const GOLD = { metalness: 1, roughness: 0.18, envMapIntensity: 1.7 } // mirror segments: glossy gold
+const SILVER = { metalness: 0.6, roughness: 0.3, envMapIntensity: 0.5 } // sunshield foil: faint sheen
+const OTHER = { envMapIntensity: 0.2 }
 
 // Builds the scene inside `holder` (a square box). Returns { destroy }.
 //   still    = draw once in a fixed pose (no animation)
@@ -46,6 +59,9 @@ export function createWebbScene(holder, { still = false, onReady, onError } = {}
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'low-power' })
   renderer.outputColorSpace = SRGBColorSpace
   renderer.setClearColor(0x000000, 0)
+  // Tone mapping softens the brightest highlights, so nothing turns pure white.
+  renderer.toneMapping = ACESFilmicToneMapping
+  renderer.toneMappingExposure = 0.7
 
   const scene = new Scene()
   const camera = new PerspectiveCamera(30, 1, 0.1, 100)
@@ -53,12 +69,21 @@ export function createWebbScene(holder, { still = false, onReady, onError } = {}
   turntable.rotation.x = TILT
   scene.add(turntable)
 
-  // Soft lighting: a gentle light from all around, a warm main light, a cool-white rim light.
-  scene.add(new HemisphereLight(0xffffff, 0x1a1a1a, 1.4))
-  const key = new DirectionalLight(0xfff4e6, 2.6)
+  // A soft, blurred "studio room" that shiny parts reflect (made in code, no image file).
+  const pmrem = new PMREMGenerator(renderer)
+  const room = new RoomEnvironment()
+  const environment = pmrem.fromScene(room, 0.04).texture
+  room.dispose()
+  pmrem.dispose()
+  scene.environment = environment
+
+  // Lighting: a gentle light from all around, a warm main light, a cool bluish rim light.
+  // The lights stay still while the model turns, so the highlights glide across it.
+  scene.add(new HemisphereLight(0xffffff, 0x1a1a1a, 0.6))
+  const key = new DirectionalLight(0xfff4e6, 3)
   key.position.set(-3, 4, 5)
   scene.add(key)
-  const rim = new DirectionalLight(0xffffff, 1.6)
+  const rim = new DirectionalLight(0xa9c4ff, 2.4) // cool, slightly blue light on the shaded edge
   rim.position.set(4, 1, -5)
   scene.add(rim)
 
@@ -138,19 +163,25 @@ export function createWebbScene(holder, { still = false, onReady, onError } = {}
         return
       }
       model = gltf.scene
-      // Centre the model on the turntable and move the camera back until it fits.
+      setSurfaces(model)
+      // Centre the model on the turntable.
       const box = new Box3().setFromObject(model)
       const centre = box.getCenter(new Vector3())
       const radius = farthestPoint(model, centre)
       model.position.sub(centre)
       turntable.add(model)
-      // The model can turn to any angle, so it must fit inside a circle of this radius.
-      const fitDistance = radius / Math.sin((camera.fov * Math.PI) / 360)
-      camera.position.set(0, 0, fitDistance * 1.03)
-      camera.near = fitDistance / 100
-      camera.far = fitDistance * 10
+      // Move the camera back until the model fits. The plain "fits inside a circle" distance,
+      // made ZOOM times closer, but never closer than what every angle of the turn needs
+      // (only the still pose when still), so no part is ever cut off.
+      const lift = LOWER * radius
+      const circleDistance = (radius / Math.sin((camera.fov * Math.PI) / 360)) * 1.03
+      const angles = still ? [START_ANGLE] : Array.from({ length: 36 }, (_, i) => (i / 36) * 2 * Math.PI)
+      const distance = Math.max(circleDistance / ZOOM, neededDistance(turntable, angles, lift, camera.fov) * MARGIN)
+      camera.position.set(0, lift, distance)
+      camera.near = distance / 100
+      camera.far = distance * 10
       camera.updateProjectionMatrix()
-      turntable.rotation.y = -0.6 // a pleasant starting angle (also the still pose)
+      turntable.rotation.y = START_ANGLE
       draw()
       onReady?.()
       update()
@@ -171,6 +202,7 @@ export function createWebbScene(holder, { still = false, onReady, onError } = {}
     canvas.removeEventListener('webglcontextlost', onContextLost)
     document.removeEventListener('visibilitychange', onVisibility)
     draco.dispose()
+    environment.dispose()
     disposeObject(scene)
     renderer.dispose()
     if (!renderer.getContext().isContextLost()) renderer.forceContextLoss() // free the graphics card at once
@@ -207,4 +239,41 @@ function farthestPoint(object, centre) {
     }
   })
   return Math.sqrt(farthest) || 1
+}
+
+// How far the camera must be for every part of the model to stay inside the square frame, at
+// each of the given turntable angles. The camera sits at height `lift`, looking straight ahead.
+function neededDistance(turntable, angles, lift, fov) {
+  const tan = Math.tan((fov * Math.PI) / 360)
+  const point = new Vector3()
+  let needed = 0
+  for (const angle of angles) {
+    turntable.rotation.y = angle
+    turntable.updateWorldMatrix(true, true)
+    turntable.traverse((child) => {
+      const positions = child.isMesh ? child.geometry.attributes.position : null
+      if (!positions) return
+      for (let i = 0; i < positions.count; i += 1) {
+        point.fromBufferAttribute(positions, i).applyMatrix4(child.matrixWorld)
+        const sideways = Math.max(Math.abs(point.x), Math.abs(point.y - lift))
+        needed = Math.max(needed, point.z + sideways / tan)
+      }
+    })
+  }
+  return needed
+}
+
+// Makes the gold mirror glossy and the foil slightly silvery. Only how light reflects off the
+// surfaces changes; shapes and colours stay exactly as NASA made them.
+function setSurfaces(object) {
+  object.traverse((child) => {
+    if (!child.isMesh) return
+    for (const material of [child.material].flat()) {
+      const name = material.name ?? ''
+      let look = OTHER
+      if (/gold|TopReflector/i.test(name) && !/edge/i.test(name)) look = GOLD
+      else if (/silver|foil|mirror|bronze|white|Default/i.test(name)) look = SILVER
+      Object.assign(material, look)
+    }
+  })
 }
