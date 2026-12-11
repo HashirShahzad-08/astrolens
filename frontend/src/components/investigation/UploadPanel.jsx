@@ -103,6 +103,11 @@ export function UploadPanel({
           )}
         </div>
 
+        {/* Honest privacy line: the image really is sent to Google's Gemini. */}
+        <p className="mt-3 text-xs leading-relaxed text-fg-muted">
+          Images you upload are sent to Google Gemini for analysis. Do not upload private photos.
+        </p>
+
         {fileProblem && (
           <p role="alert" className="mt-3 flex gap-2 text-sm text-warn-200">
             <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warn-300" />

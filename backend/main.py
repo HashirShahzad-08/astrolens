@@ -4,6 +4,7 @@ AstroLens backend: FastAPI routes.
 Start it from the backend/ folder:
   .venv\\Scripts\\python.exe -m uvicorn main:app --reload --port 8000
 Then open http://127.0.0.1:8000/docs to try the routes in the browser.
+Online (Render): uvicorn main:app --host 0.0.0.0 --port $PORT   (see render.yaml and .env.example)
 """
 
 import copy
@@ -17,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, Form, Header, Query, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -44,6 +45,7 @@ from gemini_client import (
     generate,
     server_key_configured,
 )
+from rate_limit import RateLimitError, client_ip, limiter
 from schemas import ImageAnalysis, apply_rules
 from tools.exoplanets import (
     ExoplanetArchiveError,
@@ -60,17 +62,48 @@ load_dotenv(Path(__file__).resolve().parent / ".env")
 
 app = FastAPI(title="AstroLens API")
 
-# Let the React dev server (Vite, port 5173) and `npm run preview` (port 4173) call this API
-# from the browser (including GET /api/status for the "Gemini calls left today" counter).
+# Which websites may call this API from a browser (CORS).
+#   - Always: the local dev servers (Vite on 5173, `npm run preview` on 4173).
+#   - Online: ALLOWED_ORIGINS = your frontend address(es), comma separated, e.g.
+#       ALLOWED_ORIGINS=https://astrolens.vercel.app
+#     (no trailing slash needed; "*" is ignored on purpose: this API accepts a header that can carry
+#     a visitor's own key, so only named websites are allowed.)
+# Cookies/credentials are NOT allowed (the API does not use them). The X-Gemini-Key header is allowed
+# because the "use my own key" setting sends it.
+LOCAL_ORIGINS = [
+    "http://localhost:5173", "http://127.0.0.1:5173",
+    "http://localhost:4173", "http://127.0.0.1:4173",
+]
+
+
+def allowed_origins() -> list[str]:
+    extra = [o.strip().rstrip("/") for o in os.environ.get("ALLOWED_ORIGINS", "").split(",")]
+    return list(dict.fromkeys(LOCAL_ORIGINS + [o for o in extra if o and o != "*"]))
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173", "http://127.0.0.1:5173",
-        "http://localhost:4173", "http://127.0.0.1:4173",
-    ],
-    allow_methods=["GET", "POST"],
-    allow_headers=["*"],
+    allow_origins=allowed_origins(),
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "X-Gemini-Key"],
 )
+
+
+# ---------- speed limit for the routes that can use Gemini (see rate_limit.py) ----------
+
+def gemini_rate_limit(request: Request, x_gemini_key: str | None = Header(None)):
+    """Runs before image analysis and the AI Scientist. Only checks IF a key header exists; never reads it."""
+    limiter.check(client_ip(request), own_key=bool((x_gemini_key or "").strip()))
+
+
+@app.exception_handler(RateLimitError)
+def rate_limited(request: Request, error: RateLimitError):
+    return JSONResponse(
+        status_code=429,
+        headers={"Retry-After": str(error.retry_after)},
+        content={"error": "rate_limited", "message": error.message, "retry_after_seconds": error.retry_after},
+    )
 
 
 # ---------- turn known problems into clear JSON errors (instead of crashes) ----------
@@ -397,7 +430,7 @@ def _search_images_with_fallback(queries: list[str]) -> dict:
     return result
 
 
-@app.post("/api/image/analyze")
+@app.post("/api/image/analyze", dependencies=[Depends(gemini_rate_limit)])
 def image_analyze(
     file: UploadFile = File(..., description="JPG or PNG image, max 8 MB"),
     object_name: str | None = Form(None, description="Optional: the object's name, if you know it"),
@@ -569,7 +602,7 @@ class AgentQuestion(BaseModel):
     session_id: str | None = None  # leave out for a new conversation; send it back for a follow-up
 
 
-@app.post("/api/agent/run")
+@app.post("/api/agent/run", dependencies=[Depends(gemini_rate_limit)])
 def agent_run(
     body: AgentQuestion,
     x_gemini_key: str | None = Header(None, description="Optional: your own Gemini API key"),
@@ -588,7 +621,7 @@ def _sse(kind: str, data: dict) -> str:
     return f"event: {kind}\ndata: {json.dumps(data, ensure_ascii=False, default=str)}\n\n"
 
 
-@app.post("/api/agent/stream")
+@app.post("/api/agent/stream", dependencies=[Depends(gemini_rate_limit)])
 async def agent_stream(
     body: AgentQuestion,
     x_gemini_key: str | None = Header(None, description="Optional: your own Gemini API key"),

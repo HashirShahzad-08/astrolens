@@ -1,0 +1,36 @@
+# Render blueprint: the AstroLens backend (FastAPI) as a free Python web service.
+# Render > New > Blueprint > pick this repository. Values marked "sync: false" are asked for in the
+# Render dashboard; they are never stored in this file. (Free services sleep when idle: the first
+# request after a while can take about a minute.)
+services:
+  - type: web
+    name: astrolens-backend
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      # secrets and per-deployment values: entered in the dashboard
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        sync: false
+      - key: NASA_API_KEY
+        sync: false
+      - key: ALLOWED_ORIGINS # your Vercel address, e.g. https://astrolens.vercel.app
+        sync: false
+      # settings with safe defaults (change them in the dashboard if you like)
+      - key: GEMINI_DAILY_BUDGET
+        value: "15"
+      - key: GEMINI_TIMEOUT_SECONDS
+        value: "90"
+      - key: SIMBAD_TIMEOUT_SECONDS
+        value: "90"
+      - key: SIMBAD_TAP_URLS
+        value: https://simbad.cds.unistra.fr/simbad/sim-tap/sync,https://simbad.cfa.harvard.edu/simbad/sim-tap/sync
+      - key: RATE_LIMIT_PROXY_HOPS
+        value: "1"

@@ -12,7 +12,9 @@ import { RetrievedFacts } from '../components/investigation/RetrievedFacts.jsx'
 import { UploadPanel } from '../components/investigation/UploadPanel.jsx'
 import { OutlineButton } from '../components/ui/OutlineButton.jsx'
 import { ErrorBoundary } from '../components/ui/ErrorBoundary.jsx'
+import { BackendWakingNotice } from '../components/layout/BackendWakingNotice.jsx'
 import { PageHeader } from '../components/ui/PageHeader.jsx'
+import { useBackendStatus } from '../hooks/useBackendHealth.js'
 import { loadUserKey, saveUserKey } from '../lib/geminiKey.js'
 import { checkImageFile } from '../lib/imageUpload.js'
 import { cleanImageResult } from '../lib/imageResult.js'
@@ -29,6 +31,7 @@ function errorKind(error) {
   if (code === 'gemini_daily_limit' || code === 'gemini_budget_used_up') return 'limit'
   if (code === 'backend_timeout' || (code === 'gemini_unavailable' && message.includes('did not answer within'))) return 'timeout'
   if (code === 'gemini_key_problem' || code === 'invalid_key_header') return 'key'
+  if (code === 'rate_limited') return 'rate'
   if (code === 'backend_offline') return 'offline'
   return 'other'
 }
@@ -38,7 +41,8 @@ const ERROR_TEXT = {
   limit: ['Daily Gemini limit reached', 'You can continue with your own free Gemini key: it stays in this browser tab only.'],
   timeout: ['Gemini took too long', 'A timeout is not retried automatically (to protect the daily quota). Please try again in a minute.'],
   key: ['Problem with the Gemini key', 'Check the key in Settings, or remove it to use the server key.'],
-  offline: ['Backend not connected', 'Start the backend (see "Run the backend" in the README), then try again.'],
+  rate: ['Too many requests', 'This speed limit protects the free Gemini quota. Please wait a little, then try again.'],
+  offline: ['Backend not connected', 'If this is the online version, the free host may still be asleep: try again in a minute. If you run AstroLens yourself, start the backend (see "Run the backend" in the README).'],
   other: ['The analysis stopped', null],
 }
 
@@ -65,6 +69,12 @@ export default function ImageInvestigation() {
     refreshStatus()
     return () => abortRef.current?.abort()
   }, [refreshStatus])
+
+  // The backend may have been asleep (free host): read "Gemini calls left" again once it answers.
+  const health = useBackendStatus()
+  useEffect(() => {
+    if (health === 'connected') refreshStatus()
+  }, [health, refreshStatus])
 
   // The preview uses a temporary local address for the file; free it when it is replaced.
   useEffect(() => () => previewUrl && URL.revokeObjectURL(previewUrl), [previewUrl])
@@ -150,6 +160,7 @@ export default function ImageInvestigation() {
       />
 
       <div className="mx-auto w-full max-w-content px-gutter pt-12 pb-24 sm:pt-16">
+        <BackendWakingNotice />
         <div className="grid items-start gap-8 lg:grid-cols-2 lg:gap-12">
           <UploadPanel
             file={file}

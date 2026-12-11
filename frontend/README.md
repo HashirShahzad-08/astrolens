@@ -12,7 +12,7 @@ npm run dev        # http://localhost:5173
 
 Other commands: `npm run build` (production build into `dist/`), `npm run lint`.
 
-The backend address comes from `VITE_API_BASE_URL` (default `http://127.0.0.1:8000`).
+The backend address comes from `VITE_API_URL` (default `http://127.0.0.1:8000`).
 To change it, copy `.env.example` to `.env`. **Never put API keys in the frontend.**
 Anything in a `VITE_` variable is visible to every visitor.
 

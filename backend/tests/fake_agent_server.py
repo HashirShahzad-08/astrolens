@@ -11,7 +11,7 @@ Never point the real app at it except to test the page layout.
 Run it (from the astrolens folder):
     backend\\.venv\\Scripts\\python.exe backend\\tests\\fake_agent_server.py
 It listens on http://127.0.0.1:8001. Then start the frontend pointed at it (PowerShell):
-    cd frontend; $env:VITE_API_BASE_URL = "http://127.0.0.1:8001"; npm run dev
+    cd frontend; $env:VITE_API_URL = "http://127.0.0.1:8001"; npm run dev
 
 AI Scientist (POST /api/agent/stream): pick a scenario with words in the question:
     (normal question)   -> 3 tool steps (one fails), then a report with a fact_check made by the

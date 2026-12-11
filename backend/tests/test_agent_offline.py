@@ -31,6 +31,8 @@ FAKE_SERVER_KEY = "fake-server-key-for-offline-tests"
 os.environ["GEMINI_API_KEY"] = FAKE_SERVER_KEY
 os.environ["GEMINI_MODEL"] = "gemini-test-agent-flash"
 os.environ["GEMINI_DAILY_BUDGET"] = "100"
+# these tests send many requests from one address: switch the public rate limit (rate_limit.py) off
+os.environ["RATE_LIMIT_PER_MINUTE"] = os.environ["RATE_LIMIT_PER_HOUR"] = "1000000"
 
 
 # ---------- network guard: the test fails loudly if anything tries to go online ----------

@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { motion } from 'motion/react'
-import { useBackendHealth } from '../../hooks/useBackendHealth.js'
+import { BackendHealthContext, useBackendHealth } from '../../hooks/useBackendHealth.js'
 import { CursorSparkles } from '../decor/CursorSparkles.jsx'
 import { SpaceBackground } from '../space/SpaceBackground.jsx'
 import { ErrorBoundary } from '../ui/ErrorBoundary.jsx'
@@ -19,6 +19,7 @@ export function AppLayout() {
 
   return (
     // "app-shell": the print stylesheet (index.css) hides everything here except <main>.
+    <BackendHealthContext.Provider value={health}>
     <div className="app-shell min-h-dvh">
       <a
         href="#main-content"
@@ -53,5 +54,6 @@ export function AppLayout() {
         <CursorSparkles />
       </ErrorBoundary>
     </div>
+    </BackendHealthContext.Provider>
   )
 }

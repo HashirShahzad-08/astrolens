@@ -1,10 +1,25 @@
 // All calls from the frontend to the AstroLens backend go through this file.
 //
-// The backend address comes from VITE_API_BASE_URL (see frontend/.env.example).
+// The backend address comes from VITE_API_URL (see frontend/.env.example).
+//   - Local development: not set, so http://localhost:8000 is used.
+//   - Online (Vercel): set VITE_API_URL to the backend's public address (a public URL, not a secret).
 // NEVER put API keys in the frontend: everything here is visible to visitors.
 // The backend holds the keys and talks to Gemini and NASA for us.
+// (VITE_API_BASE_URL, the older name of the same setting, still works.)
 
-export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '')
+// import.meta.env.DEV is true only in `npm run dev`; in a production build the localhost address is
+// removed completely, so an online site can never silently call "localhost".
+const FALLBACK_URL = import.meta.env.DEV ? 'http://localhost:8000' : ''
+const configured = import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || FALLBACK_URL
+export const API_BASE_URL = String(configured).trim().replace(/\/+$/, '') // no trailing slash: paths start with "/"
+
+// Free hosts sleep when idle: the first request can take about a minute. Requests that fail to
+// connect are retried every few seconds for up to this long before we say "offline".
+// Local backends are not "sleeping", so there the window is 0 (VITE_BACKEND_WAKE_SECONDS overrides, for tests).
+const IS_LOCAL = /^(https?:\/\/)?(localhost|127\.0\.0\.1)(:|\/|$)/.test(API_BASE_URL)
+export const WAKE_WINDOW_MS = (Number(import.meta.env.VITE_BACKEND_WAKE_SECONDS) || (IS_LOCAL ? 0 : 90)) * 1000
+export const WAKE_RETRY_MS = 4000
+const sleepMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /**
  * GET a backend route and return its JSON.
@@ -13,7 +28,21 @@ export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.
  *   such as 'nasa_archive_unavailable' (HTTP 502) or 'invalid_input' (HTTP 400).
  *   apiGet('/api/health')  ->  { status: 'ok' }
  */
-export async function apiGet(path, { timeoutMs = 15000 } = {}) {
+export async function apiGet(path, { timeoutMs = 15000, wake = true } = {}) {
+  // wake: while the backend is "waking up" (no connection at all), try again every few seconds
+  // instead of failing at once. Only connection failures are retried, never real answers.
+  const started = Date.now()
+  for (;;) {
+    try {
+      return await apiGetOnce(path, timeoutMs)
+    } catch (error) {
+      if (!wake || error.code !== 'backend_offline' || Date.now() - started + WAKE_RETRY_MS >= WAKE_WINDOW_MS) throw error
+      await sleepMs(WAKE_RETRY_MS)
+    }
+  }
+}
+
+async function apiGetOnce(path, timeoutMs) {
   // Abort the request if the backend takes too long to answer.
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
@@ -42,9 +71,9 @@ export async function apiGet(path, { timeoutMs = 15000 } = {}) {
 }
 
 /** Returns true if the backend answers /api/health with { status: "ok" }, otherwise false. */
-export async function checkHealth() {
+export async function checkHealth(timeoutMs = 4000) {
   try {
-    const data = await apiGet('/api/health', { timeoutMs: 4000 })
+    const data = await apiGet('/api/health', { timeoutMs, wake: false })
     return data?.status === 'ok'
   } catch {
     return false
@@ -138,7 +167,7 @@ export async function streamAgent({ question, sessionId, userKey, onEvent, signa
 /** Today's Gemini budget for the server's own key: { calls_left_today, daily_budget, ... } or null. */
 export async function getGeminiStatus() {
   try {
-    const data = await apiGet('/api/status', { timeoutMs: 4000 })
+    const data = await apiGet('/api/status', { timeoutMs: 4000, wake: false })
     return data?.gemini ?? null
   } catch {
     return null

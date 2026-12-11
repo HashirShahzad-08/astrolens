@@ -9,6 +9,7 @@ import { RadiusPeriodChart } from '../components/explorer/RadiusPeriodChart.jsx'
 import { SourceLine } from '../components/explorer/Values.jsx'
 import { explainError } from '../components/explorer/explainError.js'
 import { OutlineButton } from '../components/ui/OutlineButton.jsx'
+import { BackendWakingNotice } from '../components/layout/BackendWakingNotice.jsx'
 import { PageHeader } from '../components/ui/PageHeader.jsx'
 import { EMPTY_FILTERS, validateFilters } from '../lib/explorerFilters.js'
 
@@ -104,6 +105,7 @@ export default function SpaceExplorer() {
       />
 
       <div className="mx-auto w-full max-w-content space-y-8 px-gutter pt-12 pb-24 sm:pt-16">
+        <BackendWakingNotice />
         <ExplorerFilters
           filters={filters}
           problems={problems}

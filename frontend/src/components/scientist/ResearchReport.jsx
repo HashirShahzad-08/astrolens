@@ -323,6 +323,7 @@ function ErrorBox({ error, onOpenSettings }) {
 
 const ERROR_TITLES = {
   limit: 'Daily Gemini limit reached',
+  rate: 'Too many requests',
   timeout: 'Gemini took too long',
   offline: 'Backend not connected',
   key: 'Problem with the Gemini key',
@@ -331,9 +332,10 @@ const ERROR_TITLES = {
 
 const ERROR_HINTS = {
   limit: 'You can keep going with your own free Gemini key: it stays in this browser tab only.',
+  rate: 'This speed limit protects the free Gemini quota. Please wait a little, then ask again.',
   timeout: 'Nothing is lost: the steps finished so far are shown. Try again in a minute.',
   offline:
-    'Start the backend (see "Run the backend" in the README), then ask again.',
+    'If this is the online version, the free host may still be asleep: try again in a minute. If you run AstroLens yourself, start the backend (see "Run the backend" in the README).',
   key: 'Check the key in Settings, or clear it to use the server key.',
   session: 'Start a new conversation to ask again.',
 }

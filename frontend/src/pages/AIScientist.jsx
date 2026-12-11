@@ -7,8 +7,10 @@ import { ResearchReport } from '../components/scientist/ResearchReport.jsx'
 import { SettingsPanel } from '../components/scientist/SettingsPanel.jsx'
 import { OutlineButton } from '../components/ui/OutlineButton.jsx'
 import { SavedNotice } from '../components/ui/SavedNotice.jsx'
+import { BackendWakingNotice } from '../components/layout/BackendWakingNotice.jsx'
 import { PageHeader } from '../components/ui/PageHeader.jsx'
 import { EXAMPLE_QUESTIONS } from '../lib/exampleQuestions.js'
+import { useBackendStatus } from '../hooks/useBackendHealth.js'
 import { loadUserKey, saveUserKey } from '../lib/geminiKey.js'
 import { saveAiScientistReport } from '../lib/savedReports.js'
 
@@ -21,6 +23,7 @@ function errorKind(code, message = '') {
   if (code === 'gemini_daily_limit' || code === 'gemini_budget_used_up') return 'limit'
   if (code === 'gemini_unavailable' && message.includes('did not answer within')) return 'timeout'
   if (code === 'gemini_key_problem' || code === 'invalid_key_header') return 'key'
+  if (code === 'rate_limited') return 'rate'
   if (code === 'backend_offline' || code === 'connection_lost') return 'offline'
   if (code === 'session_not_found') return 'session'
   return 'other'
@@ -54,6 +57,12 @@ export default function AIScientist() {
     refreshStatus()
     return () => abortRef.current?.abort() // leaving the page stops listening
   }, [refreshStatus])
+
+  // The backend may have been asleep (free host): read "Gemini calls left" again once it answers.
+  const health = useBackendStatus()
+  useEffect(() => {
+    if (health === 'connected') refreshStatus()
+  }, [health, refreshStatus])
 
   const updateTurn = useCallback((id, change) => {
     setTurns((all) => all.map((turn) => (turn.id === id ? { ...turn, ...change(turn) } : turn)))
@@ -192,6 +201,7 @@ export default function AIScientist() {
       />
 
       <div className="mx-auto w-full max-w-content px-gutter pt-12 pb-24 sm:pt-16">
+        <BackendWakingNotice />
         {/* ---------- question box ---------- */}
         <form
           onSubmit={(event) => {

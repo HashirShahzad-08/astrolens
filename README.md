@@ -133,10 +133,10 @@ that sends made-up events labelled "FAKE" on port 8001. It is never imported by 
 ```powershell
 backend\.venv\Scripts\python.exe backend\tests\fake_agent_server.py
 # second terminal:
-cd frontend; $env:VITE_API_BASE_URL = "http://127.0.0.1:8001"; npm run dev
+cd frontend; $env:VITE_API_URL = "http://127.0.0.1:8001"; npm run dev
 ```
 Questions containing "timeout" or "limit" show those error screens; "checkfail" shows a report whose fact-check could not run. A normal question shows a report with every fact-check mark (verified, derived, unverified), computed by the real `fact_checker.py` on the FAKE data. Stop it with Ctrl+C, and close that terminal
-(or remove `$env:VITE_API_BASE_URL`) before using the real backend again.
+(or remove `$env:VITE_API_URL`) before using the real backend again.
 
 ## Testing
 
@@ -152,6 +152,15 @@ backend\.venv\Scripts\python.exe backend\tests\test_gemini_offline.py
 - `test_agent_offline.py` checks the agent loop, the 6-tool-call limit, unknown tools, the evidence and link rules, budget stops, follow-up sessions, timeouts and the live stream (event order and error events). It uses a fake Gemini client and test fixtures instead of the network, so it needs no internet and no Gemini calls.
 - `test_fact_checker.py` checks the Report Fact-Checker with labelled test fixtures: matching values, rounding tolerance, a planted wrong number, a number that belongs to a different planet, derived ratios and differences, ignored call ids, list numbers and years, and the fallback when the checker crashes. Section A7 uses sentences copied from a real run (labelled fixtures) to check that counts ("top 10"), uncertainties ("+0.05 / -0.05"), shared values and "20.35 days for <planet>" are verified, while wrong values, wrong counts and Earth's own values stay unverified. It also runs the agent with a fake Gemini client to check that `fact_check` reaches `/api/agent/run`, the live stream and follow-ups. No internet, no Gemini calls.
 - `test_agent_live.py` asks the real agent one question (real Gemini and real NASA data). It uses **up to 8 Gemini calls**, so it only runs with `$env:RUN_LIVE_GEMINI = "1"`.
+
+## Deploy for free (Render + Vercel)
+
+**Backend on Render** (blueprint: `render.yaml`): New > Blueprint > pick this repo. In the Render dashboard set these secrets:
+`GEMINI_API_KEY`, `GEMINI_MODEL`, `ALLOWED_ORIGINS` (your Vercel address, e.g. `https://astrolens.vercel.app`, comma separated for more than one), and optionally `NASA_API_KEY`.
+Everything else is preset in `render.yaml` (`GEMINI_DAILY_BUDGET`, `GEMINI_TIMEOUT_SECONDS`, `SIMBAD_TIMEOUT_SECONDS`, `SIMBAD_TAP_URLS`, `RATE_LIMIT_PROXY_HOPS`). Optional rate-limit tuning: `RATE_LIMIT_PER_MINUTE`, `RATE_LIMIT_PER_HOUR`, `RATE_LIMIT_OWN_KEY_PER_MINUTE`, `RATE_LIMIT_OWN_KEY_PER_HOUR`. See `backend/.env.example`.
+Start command: `uvicorn main:app --host 0.0.0.0 --port $PORT`. The free host sleeps when idle, so the first visit can take about a minute (the app says so and retries by itself).
+
+**Frontend on Vercel**: import the repo, set Root Directory to `frontend`, and set one variable: `VITE_API_URL` = your Render backend address (no key, it is public). `frontend/vercel.json` handles page reloads and caching.
 
 ## ⚠️ Never commit `backend/.env`
 

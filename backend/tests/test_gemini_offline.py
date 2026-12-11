@@ -25,6 +25,8 @@ sys.path.insert(0, str(BACKEND))
 FAKE_SERVER_KEY = "fake-server-key-for-offline-tests"
 os.environ["GEMINI_API_KEY"] = FAKE_SERVER_KEY
 os.environ["GEMINI_MODEL"] = "gemini-test-primary-flash"
+# these tests send many requests from one address: switch the public rate limit (rate_limit.py) off
+os.environ["RATE_LIMIT_PER_MINUTE"] = os.environ["RATE_LIMIT_PER_HOUR"] = "1000000"
 
 from fastapi.testclient import TestClient  # noqa: E402
 from google.genai import errors  # noqa: E402

@@ -12,7 +12,7 @@
 //
 // Start the fake server and the frontend first (neither is started by this script):
 //   python backend/tests/fake_agent_server.py            (FAKE DATA, port 8001)
-//   VITE_API_BASE_URL=http://127.0.0.1:8001 npx vite --port 5182     (or a build served on another port)
+//   VITE_API_URL=http://127.0.0.1:8001 npx vite --port 5182     (or a build served on another port)
 //   node scripts/check-image-results.mjs http://127.0.0.1:5182 [--shot FILE] [--browser PATH]
 // The page must show the fake server's "12 Gemini calls left" first, so a real backend is never used.
 // Prints PASS/FAIL lines; exit code 1 if anything failed. It always closes its browser.
