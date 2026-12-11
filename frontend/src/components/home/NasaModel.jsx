@@ -11,7 +11,7 @@ import { useMediaQuery } from '../../hooks/useMediaQuery.js'
 //     (never an empty panel).
 // The caption and credit are always shown.
 //
-// Props: url (.glb file), name, note (one factual line), modelTitle and pageUrl (credit),
+// Props: url (.glb file), sizeMb (its download size), name, note (one factual line), modelTitle and pageUrl (credit),
 // look (framing and light settings).
 
 function hasWebGL() {
@@ -24,7 +24,7 @@ function hasWebGL() {
   }
 }
 
-export function NasaModel({ url, name, note, modelTitle, pageUrl, look }) {
+export function NasaModel({ url, sizeMb, name, note, modelTitle, pageUrl, look }) {
   const boxRef = useRef(null)
   const holderRef = useRef(null)
   const phone = useMediaQuery('(max-width: 767px)')
@@ -95,7 +95,7 @@ export function NasaModel({ url, name, note, modelTitle, pageUrl, look }) {
         />
         {status === 'loading' && !failed && (
           <p role="status" className="absolute inset-0 flex items-center justify-center font-mono text-[11px] tracking-[0.14em] text-fg-faint uppercase">
-            Loading NASA 3D model…
+            Loading NASA 3D model, {sizeMb.toFixed(1)} MB…
           </p>
         )}
         {failed && (

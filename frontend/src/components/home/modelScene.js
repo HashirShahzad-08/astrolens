@@ -44,6 +44,7 @@ const DEFAULT_LOOK = {
   fill: 0.6, // soft light from all around
   key: 3, // warm main light from the upper left
   rim: 2.4, // cool, slightly blue light on the shaded edge
+  warm: 0, // faint warm fill light from the lower front (0 = off)
   // How shiny each part is: the first rule whose `match` fits the material's name wins.
   // envMapIntensity = how strongly a part reflects the soft "studio" around it.
   surfaces: [],
@@ -95,6 +96,11 @@ export function createModelScene(holder, { url, look: lookSettings, still = fals
   const rim = new DirectionalLight(0xa9c4ff, look.rim) // cool, slightly blue light on the shaded edge
   rim.position.set(4, 1, -5)
   scene.add(rim)
+  if (look.warm > 0) {
+    const warm = new DirectionalLight(0xffc98f, look.warm)
+    warm.position.set(-2, -3, 4)
+    scene.add(warm)
+  }
 
   let destroyed = false
   let model = null
@@ -292,7 +298,9 @@ function setSurfaces(object, look) {
     for (const material of [child.material].flat()) {
       const name = material.name ?? ''
       const rule = look.surfaces.find((r) => r.match.test(name) && !r.except?.test(name))
-      Object.assign(material, rule ? rule.set : look.otherSurface)
+      const { color, ...settings } = rule ? rule.set : look.otherSurface
+      Object.assign(material, settings)
+      if (color !== undefined) material.color.set(color) // only when a model asks for a new colour
     }
   })
 }
