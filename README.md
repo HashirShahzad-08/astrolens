@@ -1,192 +1,207 @@
-# AstroLens — Autonomous AI Space Scientist
+# AstroLens
 
-AstroLens is an AI research assistant for astronomy, built for the "Best Use of Google Gemini API" hackathon category. Gemini understands your question or image and **chooses** research tools through real function calling. The backend runs those tools against real NASA and astronomy databases, and Python does all the number crunching. Gemini then writes a report that keeps **retrieved facts** apart from **AI interpretation** and lists its sources.
+An AI research assistant for astronomy that has to show its homework.
 
-> Status: work in progress. The backend API (exoplanets, SIMBAD, NASA images, image analysis and the AI Scientist agent) is working; the frontend is being connected to it.
+**Live demo: https://astrolens-alhy.vercel.app**
+It runs on free hosting, so the first load can be slow, and the daily AI quota is limited. Space Explorer uses no AI.
 
-## Setup (Windows)
+![AstroLens home page: a large Jupiter, the AstroLens title and a question box](docs/screenshots/01-home-hero.png)
 
-You need **Python 3.10+** and **Git**. You'll also need **Node.js** for the frontend later.
+## Why I built this
+
+I am a 3rd-semester BS Artificial Intelligence student at NUTECH, and I have been obsessed with space for as long as I can remember. I kept staring at the sky and asking "is that what I think it is?"
+
+AI chatbots are happy to answer that. They answer everything, in the same calm voice, whether they know it or are making it up with great confidence. A planet's radius is not a matter of vibes.
+
+So I wanted an assistant that fetches the data, shows where it came from, and admits when it does not know. My patience for invented exoplanets has a very short orbital period.
+
+## The problem, and who it is for
+
+When you ask an AI about space, facts and confident guessing look exactly the same. AstroLens is for:
+
+- **Students** who need numbers with a source behind them.
+- **Space fans** with a photo and a "what on Earth (or not) is this?"
+- **Anyone** who has asked an AI about space and wondered whether to believe it.
+
+The solution: the AI chooses what to look up, real catalogues answer, plain code checks, and everything is labelled.
+
+## What it does
+
+### Image Investigation
+
+![Home page section for Image Investigation, with a Hubble image of the galaxy M51](docs/screenshots/02-home-image-section.png)
+
+- Upload a JPG or PNG (up to 8 MB). The AI describes what is visible and suggests what it *could* be.
+- It then looks up to two candidate names in SIMBAD and searches NASA's image library for related pictures.
+- If it cannot suggest an object, it asks you for the name or the image source.
+- Every result lists what cannot be concluded from the picture.
+
+### Space Explorer
+
+![Home page section for Space Explorer, with NASA's 3D model of the James Webb Space Telescope](docs/screenshots/03-home-explorer-section.png)
+
+- Search and filter real planets from the NASA Exoplanet Archive: radius, orbital period, temperature, host star.
+- Table, radius versus period chart, and a details panel for each planet.
+- Compare 2 to 10 planets. Ratios and rankings are calculated in Python.
+- No AI here. Just the archive and arithmetic.
+
+### AI Scientist
+
+![Home page section for AI Scientist, with NASA's 3D model of the International Space Station](docs/screenshots/04-home-scientist-section.png)
+
+- Ask a question. The AI picks from five research tools, and you watch each call and its result live.
+- At most 6 tool calls and 8 model requests per question.
+- You get a structured report with sources, fact-check marks, limitations and suggested follow-ups.
+- Follow-ups reuse what was already retrieved.
+
+### Report page
+
+- Collects the reports from your current browser tab, from both AI workflows.
+- Download as Markdown, save as PDF through the browser's print dialog, or copy the summary.
+
+## The honesty rules
+
+- **Real data only.** If a source fails, the app says so instead of filling the hole with fiction.
+- **Python does the maths.** Filtering, sorting, comparing and checking.
+- **Labels.** Facts from a database are marked RETRIEVED, the model's reasoning is marked AI INTERPRETATION, and missing values show as UNAVAILABLE.
+- **Fact-checker.** In AI Scientist reports, the numbers in the summary, findings and comparison notes are compared with the retrieved data. Each is marked **verified** (it matches), **derived** (a ratio or difference of retrieved values) or **unverified** (not found).
+- **Code checks on the report.** Links that did not come from a tool are removed. A "retrieved" claim with no tool call behind it is downgraded to interpretation.
+- **Humble image guesses.** If the model says "high" confidence and names a catalogue ID (like M 31) that you did not type yourself, code lowers it to "medium".
+- **No alien announcements.** The model is instructed never to call a planet habitable or say it supports life.
+- **A picture is not proof.** Related NASA images and a SIMBAD match are never presented as confirming what is in your photo.
+
+"Verified" means the number is in the retrieved data, not that the science in the sentence is right.
+
+## How it works
+
+```mermaid
+flowchart LR
+    U([You]) --> F[React website]
+    F -->|search, upload or question| B[FastAPI backend]
+    B <-->|image and tool choices| M[AI model]
+    B --> E[(NASA Exoplanet Archive)]
+    B --> N[(NASA Image Library)]
+    B --> S[(SIMBAD or Harvard mirror)]
+    B --> C[Fact-checker, plain Python]
+    C --> B
+    B -->|live steps over SSE, then report| F
+```
+
+The website talks only to my FastAPI backend. Through the Gemini API, the model reads images and calls the tools. Those tools are fixed Python functions with checked parameters, so the model never writes database queries. The backend attaches the data tables from the real tool results, checks the report, and streams each step to the browser as Server-Sent Events (SSE). Space Explorer skips the model completely.
+
+## Technology stack
+
+| Part | What I used |
+|---|---|
+| Backend | Python 3.12, FastAPI 0.165.2, Uvicorn 0.56.0, HTTPX 0.29.0, Pydantic 2.14.4 |
+| Frontend | React, Vite, React Router, Tailwind CSS, shadcn/ui styles, Motion, lucide-react |
+| AI | Gemini API through the `google-genai` 3.7.0 SDK (vision, function calling, structured output) |
+| Data sources | NASA Exoplanet Archive (TAP), NASA Image and Video Library, SIMBAD (TAP) |
+| 3D | three.js with NASA's Webb and ISS models |
+| Charts | Recharts |
+| Hosting | Vercel (one project for the website, one for the backend) |
+
+## Run it locally
+
+You need Git, Python 3.12 or newer, and Node.js 20.19+ or 22.12+.
+
+**Windows (PowerShell), terminal 1: backend**
 
 ```powershell
-# 1. Clone the project
 git clone https://github.com/HashirShahzad-08/astrolens.git
 cd astrolens
-
-# 2. Create a virtual environment for the backend
 python -m venv backend\.venv
-
-# 3. Install the backend packages
 backend\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
-
-# 4. Create your own settings file from the template
 copy backend\.env.example backend\.env
 ```
 
-Then open `backend\.env` and fill in:
-
-| Variable | What to put there |
-|---|---|
-| `GEMINI_API_KEY` | A free key from https://aistudio.google.com/apikey |
-| `GEMINI_MODEL` | A Flash model your key can use, e.g. `gemini-3.6-flash`. To see the list, run `$env:RUN_LIVE_GEMINI = "1"` and then `backend\.venv\Scripts\python.exe backend\tests\test_gemini_models.py`. |
-| `GEMINI_DAILY_BUDGET` | Optional, default `15`. Maximum Gemini calls per day made with the server's own key. When it is used up, the API refuses politely instead of calling Gemini. |
-| `GEMINI_TIMEOUT_SECONDS` | Optional, default `90`. How long to wait for one Gemini answer. A timeout is not retried (to protect the daily quota); the API answers **502** with the steps gathered so far. |
-| `NASA_API_KEY` | A free key from https://api.nasa.gov |
-| `SIMBAD_TAP_URLS`, `SIMBAD_TIMEOUT_SECONDS` | Already filled in. Leave as is. |
-
-## Run the backend
+Open `backend\.env` and add your own API key (free at https://aistudio.google.com/apikey) and a Flash model name in the two `GEMINI_` lines. The other lines can stay empty. **Never commit this file.** Then:
 
 ```powershell
 cd backend
 .venv\Scripts\python.exe -m uvicorn main:app --reload --port 8000
 ```
 
-- API: http://127.0.0.1:8000
-- Interactive docs (try every route in the browser): **http://127.0.0.1:8000/docs**
+**Terminal 2: website**
 
-## API routes
-
-| Route | What it does | Example |
-|---|---|---|
-| `GET /api/health` | Checks the server is running | http://127.0.0.1:8000/api/health |
-| `GET /api/status` | Gemini calls used today, the daily budget and calls left (never shows a key) | http://127.0.0.1:8000/api/status |
-| `GET /api/exoplanets/search` | Filters planets by `min_radius`, `max_radius` (Earth radii), `min_period`, `max_period` (days), `min_eq_temp`, `max_eq_temp` (K), `host_star`, `limit` (1–100), and orders them with `sort_by`: `name` (default), `closest_to_earth_radius`, `shortest_period` or `largest_radius`. All matching planets are sorted first, then the first `limit` are returned (`total_matches` says how many matched). | http://127.0.0.1:8000/api/exoplanets/search?max_radius=1.5&max_period=15&sort_by=closest_to_earth_radius&limit=5 |
-| `GET /api/exoplanets/{name}` | Details for one planet (exact name) | http://127.0.0.1:8000/api/exoplanets/TRAPPIST-1%20e |
-| `GET /api/exoplanets/compare` | Compares 2–10 planets: size ratio, period ratio, and rank by closeness to 1 Earth radius (exact ties share a rank and are listed in `ties`; equal masses that come from an estimate are flagged in `mass_notes`) | http://127.0.0.1:8000/api/exoplanets/compare?names=TRAPPIST-1%20d,TRAPPIST-1%20e,TRAPPIST-1%20f |
-| `GET /api/objects/{name}` | SIMBAD facts for a named object: type, RA/Dec, magnitudes and all published distances | http://127.0.0.1:8000/api/objects/M%2031 |
-| `GET /api/images/search` | NASA images for `q` (only relevant ones), `limit` 1–20 | http://127.0.0.1:8000/api/images/search?q=Orion%20Nebula&limit=6 |
-| `POST /api/image/analyze` | Upload a JPG/PNG (max 8 MB, form field `file`, optional `object_name`). Gemini describes it, then SIMBAD facts and NASA images are added. AI interpretation and retrieved facts are kept in separate sections. | Use the "Try it out" button on http://127.0.0.1:8000/docs |
-| `POST /api/agent/run` | The AI Scientist. JSON body `{"question": "...", "session_id": "..."}` (`session_id` only for a follow-up). Returns `session_id`, `steps`, `report`, `retrieved_data`, `fact_check`, `notes`, `gemini_calls_used`. See below. | Use "Try it out" on http://127.0.0.1:8000/docs |
-| `POST /api/agent/stream` | The same AI Scientist run, sent **live** as Server-Sent Events (used by the AI Scientist page). Events in order: `start` (session_id), `status` (which Gemini call), `step_started` and `step` (each tool call: id, tool, arguments, summary, duration, ok), then `report` (the same JSON as `/api/agent/run`) **or** `error` (message, status, steps so far), then `done`. Problems before the run starts (empty question, unknown session) are normal JSON errors (400/404/409). | — |
-| `GET /api/agent/session/{id}` | Everything in one session: each question, its steps and report, and all retrieved data. Sessions last 2 hours after their last question. | — |
-
-Missing values come back as `null`, never as a guess. Numbers keep the archive's full precision (no rounding). Planet results also include the mass provenance (`pl_bmassprov`, explained in plain words in `mass_basis`, e.g. "estimated from a mass-radius relation, not directly measured"), radius and mass uncertainties (`pl_radeerr1/2`, `pl_bmasseerr1/2`) and the host star's spectral type (`st_spectype`, often `null`).
-
-> Note: the Exoplanet Archive applies `SELECT TOP n` *before* `ORDER BY` (checked 10 Dec 2026), so a "top 5 sorted" query returns 5 arbitrary planets. AstroLens therefore never uses `TOP`: it fetches all matching rows and sorts them in Python. Every response includes a `source` object that says where the data came from and when it was fetched.
-
-**Bring your own Gemini key (optional):** `POST /api/image/analyze`, `POST /api/agent/run` and `POST /api/agent/stream` accept your own Gemini API key in the `X-Gemini-Key` request header. If you leave it out, the server's `GEMINI_API_KEY` from `backend/.env` is used. Keys are never stored, logged or sent back in responses. Calls made with your own key do not count towards `GEMINI_DAILY_BUDGET`.
-
-**Saving Gemini calls:** the same image (with the same object name) is analysed only once; repeats return the saved result marked `"cached": true` with the original analysis time.
-
-## How the AI Scientist agent works (`backend/agent.py`)
-
-1. **Research.** Gemini gets your question and five research tools: `search_exoplanets`, `get_exoplanet_details`, `compare_exoplanets`, `search_nasa_images` and `get_astronomical_object_information` (SIMBAD). Gemini **chooses** which tools to call and with which arguments (real function calling; nothing is hardcoded). The backend runs each call with the real Python function and sends the real result back. This repeats until Gemini has enough data. Gemini never writes database queries; the tools are fixed functions with checked parameters.
-2. **Report.** One more Gemini call writes the report as structured JSON (`AgentReport` in `schemas.py`): title, summary, findings, comparison notes, missing data, limitations and follow-up questions. Each finding is either `retrieved` (with the tool call ids that back it, e.g. `call_2`) or `interpretation`.
-3. **Checks in code.** A `retrieved` finding without a valid tool call id becomes `interpretation`. A link that did not come from a tool result is removed. LaTeX is turned into plain words. A mass called "measured" when the archive says it was estimated (or doesn't say) gets the correct wording added; negated wording such as "rather than directly measured", "not measured" or "unmeasured" is not a claim and is left alone. A spectral type (e.g. "M dwarf") stated without a retrieved `st_spectype` is marked as interpretation. Every change is listed in `notes`.
-
-   Gemini is also told to: use "measured" only when the mass provenance supports it, show uncertainties when available, start every unsupported sentence in the summary and comparison notes with "Interpretation:", and use `sort_by="closest_to_earth_radius"` (saying the ranking is limited to the search limit) for "closest to Earth in size" questions.
-4. **Data.** The backend attaches `retrieved_data` itself: the actual tool results, grouped by call id, each with its source (name, URL, retrieved time). Gemini never writes these tables.
-5. **Fact-check.** `fact_checker.py` (plain Python, no AI) checks every number in the summary, findings and comparison notes against `retrieved_data` and attaches the result as `fact_check`. It never changes the report. See below.
-
-Gemini is also told (rule 12) that when it ranks or ties planets it must say when the differences are smaller than the measurement uncertainties, and never present such a ranking as a clear order; and (rule 13) that a ranking or tie must include every retrieved planet with an equal or better value, or say which ones were left out and why.
-
-**Ranking check (in code):** if the comparison notes rank or tie planets by closeness to 1.0 Earth radius but leave out retrieved planets that are just as close or closer (compared with exact decimals), a note lists them, e.g. "Comparison notes: retrieved planets not mentioned in the ranking: Kepler-1464 c, Kepler-1800 b (...)". The report text is not changed.
-
-Each step in `steps` shows the call id, tool, arguments, a one-line result summary, how long it took and whether it failed. Unknown tools or bad arguments become an error result for Gemini (never a crash, never made-up data).
-
-### Report Fact-Checker (`backend/fact_checker.py`)
-
-For each number in the report the checker works out **who** it is about (the planet or object named just before it in the same sentence, or the one right after its unit, as in "20.35 days **for** Kepler-1417 b") and **what** it is (from the unit after it, such as "Earth radii", "days", "K", "parsecs", or a word before it, such as "period of"; "top 10" or "sample of 10" make it a count, and a signed number right after a value, as in "0.996 Earth radii +0.05 / -0.05", is that value's uncertainty). Then:
-
-| Status | Meaning |
-|---|---|
-| `verified` | Equals a retrieved value for the same object and quantity, within the precision it is written at (0.92 accepts 0.915–0.925; 6.1 accepts 6.05–6.15), or a number the tools computed themselves (compare ratios, distance from 1 Earth radius, `total_matches`, counts). Also verified: a count equal to how many planets a search returned or asked for (its `limit`), an uncertainty equal to that planet's error field, and a value the sentence calls shared ("identical", "same", "all"...) that 2 or more retrieved planets really have (the note lists them). |
-| `derived` | Equals a ratio or difference of two retrieved values of the same quantity (e.g. "1.17 times larger" = 0.920 / 0.788). The two values are shown. |
-| `unverified` | Not found for that object and quantity. If it matches a **different** planet or quantity, the note says what it matched instead. Earth's own values ("Earth's orbital period of 365.25 days") stay unverified, with the reason "Earth reference value, not from the retrieved data". |
-
-Not checked (listed as `ignored`, with the reason): call ids (`call_1`), list numbering, numbers inside names (TRAPPIST-**1** e), ordinals, years that match no retrieved discovery year, and Earth's own reference value ("closest to 1 Earth radius"). Numbers written as words are not read. Values in units the data does not use (light-years, hours) are `unverified`, because nothing is converted.
-
-Shape: `fact_check = {ok, summary: {checked, verified, derived, unverified, ignored}, sections: [{section, numbers: [{text, start, end, value, quantity, status, matched: {call_id, planet, field, retrieved_value} or null, note}], ignored}], method}`. It is in `/api/agent/run`, the stream's `report` event, follow-up answers and the session history. If the checker itself fails, the answer still arrives with `fact_check.ok = false` and a note.
-
-On the AI Scientist page the numbers are marked in the text (solid underline = verified, dotted = derived, amber = unverified). The fact-check bar has a "Show N unverified numbers" list (closed at first): each entry shows the number, its sentence and the reason, and clicking it jumps to the number in the report.
-
-Limits: it matches by nearby words, so an unusual sentence can be attributed to the wrong planet (usually it then shows as `unverified` with an explanation). `verified` means only "this number exists in the retrieved data for that planet, quantity or count", not that the science behind a sentence is right. A "shared value" is verified because 2 or more retrieved planets have it; the checker does not check that the planets the sentence means are exactly those. Counts are compared with the number of planets returned, the search `limit` and `total_matches` only.
-
-**Follow-ups:** send the `session_id` back with your next question. Gemini then sees the earlier questions, answers and tool results, may call tools again, and writes a new report. Call ids keep counting (`call_3`, `call_4`...), so earlier data can still be cited. The server keeps the last 20 sessions in memory, each for 2 hours after its last question (they are lost when the server restarts).
-
-**Call budget per question:** at most **6 tool calls** and at most **8 Gemini calls** (retries included; one call is always kept for the report). A typical question uses 3–5 Gemini calls. With the server's key, each one also counts towards `GEMINI_DAILY_BUDGET`. If the budget or Google's daily limit runs out part-way, the API answers **429** with the steps and data gathered so far and a clear message. Other errors: **400** (empty or too-long question), **404** (unknown or expired session), **409** (the session is still answering), **401** (key problem), **502** (Gemini unavailable).
-
-## Data sources
-
-All data is real. If a source fails, the app says so and does not invent data.
-
-- **NASA Exoplanet Archive** (TAP service, table `pscomppars`): https://exoplanetarchive.ipac.caltech.edu/
-- **NASA Image and Video Library**: https://images-api.nasa.gov/search
-- **SIMBAD** (CDS astronomical object database): the main server (simbad.cds.unistra.fr) was **down on 7 Dec 2026**, so the app falls back to the official **Harvard mirror** (https://simbad.cfa.harvard.edu/simbad/sim-tap/sync). The mirror's data is from **14 Oct 2026**.
-- **APOD** (Astronomy Picture of the Day): the new feed at https://science.nasa.gov/wp-json/wp/v2/apod-basic. It needs no key and is more reliable than the old api.nasa.gov endpoint.
-
-## Run the AI Scientist page
-
-1. Start the backend (above), with `GEMINI_API_KEY` and `GEMINI_MODEL` in `backend/.env`.
-2. In a second terminal:
-   ```powershell
-   cd frontend
-   npm run dev
-   ```
-3. Open http://localhost:5173/ai-scientist and ask a question (or type one on Home: it opens this page and runs it).
-   Each question uses about 3–5 Gemini calls (at most 8). The page shows how many calls the server key has left today.
-   Under **Settings** you can paste your own free Gemini key (https://aistudio.google.com/apikey): it stays in that
-   browser tab only (sessionStorage) and is sent to our backend in the `X-Gemini-Key` header.
-
-**Try the page without Gemini (FAKE DATA, UI test only):** `backend/tests/fake_agent_server.py` is a pretend backend
-that sends made-up events labelled "FAKE" on port 8001. It is never imported by the app.
 ```powershell
-backend\.venv\Scripts\python.exe backend\tests\fake_agent_server.py
-# second terminal:
-cd frontend; $env:VITE_API_URL = "http://127.0.0.1:8001"; npm run dev
+cd astrolens\frontend
+npm install
+npm run dev
 ```
-Questions containing "timeout" or "limit" show those error screens; "checkfail" shows a report whose fact-check could not run. A normal question shows a report with every fact-check mark (verified, derived, unverified), computed by the real `fact_checker.py` on the FAKE data. Stop it with Ctrl+C, and close that terminal
-(or remove `$env:VITE_API_URL`) before using the real backend again.
 
-## Testing
+Open http://localhost:5173. The interactive API docs are at http://127.0.0.1:8000/docs.
 
-Test scripts are in `backend/tests/`. Run them from the project root, for example:
+**macOS / Linux:** same steps, with `python3`, `cp`, forward slashes, and `backend/.venv/bin/python` in place of `backend\.venv\Scripts\python.exe`.
+
+**Bring your own key (optional):** under **Settings** on the AI Scientist or Image Investigation page, paste your own key. It is used instead of the server's key and does not count against the server's daily budget.
+
+## Run the tests
+
+From the project folder. None of these make a live AI call (the image route's one live check is skipped unless you set `RUN_LIVE_GEMINI=1`).
 
 ```powershell
+backend\.venv\Scripts\python.exe backend\tests\test_fact_checker.py
+backend\.venv\Scripts\python.exe backend\tests\test_agent_offline.py
 backend\.venv\Scripts\python.exe backend\tests\test_gemini_offline.py
+backend\.venv\Scripts\python.exe backend\tests\test_image_route.py
+backend\.venv\Scripts\python.exe backend\tests\test_stateless.py
+backend\.venv\Scripts\python.exe backend\tests\test_deploy_safety.py
 ```
 
-- The Gemini free tier allows only **about 20 requests per day per model**, so tests that call Gemini are **skipped** unless you switch them on with `$env:RUN_LIVE_GEMINI = "1"`.
-- Each live Gemini test makes **at most one** Gemini call, except `test_agent_live.py` (up to 8).
-- `test_gemini_offline.py` checks the retry rules, the daily budget and the image cache with a clearly labelled fake Gemini client, so it uses no Gemini calls at all.
-- `test_agent_offline.py` checks the agent loop, the 6-tool-call limit, unknown tools, the evidence and link rules, budget stops, follow-up sessions, timeouts and the live stream (event order and error events). It uses a fake Gemini client and test fixtures instead of the network, so it needs no internet and no Gemini calls.
-- `test_fact_checker.py` checks the Report Fact-Checker with labelled test fixtures: matching values, rounding tolerance, a planted wrong number, a number that belongs to a different planet, derived ratios and differences, ignored call ids, list numbers and years, and the fallback when the checker crashes. Section A7 uses sentences copied from a real run (labelled fixtures) to check that counts ("top 10"), uncertainties ("+0.05 / -0.05"), shared values and "20.35 days for <planet>" are verified, while wrong values, wrong counts and Earth's own values stay unverified. It also runs the agent with a fake Gemini client to check that `fact_check` reaches `/api/agent/run`, the live stream and follow-ups. No internet, no Gemini calls.
-- `test_agent_live.py` asks the real agent one question (real Gemini and real NASA data). It uses **up to 8 Gemini calls**, so it only runs with `$env:RUN_LIVE_GEMINI = "1"`.
+| Suite | What it covers | Passing |
+|---|---|---|
+| Fact checker | Matching, rounding, wrong numbers, wrong planet, derived values | 59/59 |
+| Agent offline | Tool loop, limits, evidence and link rules, follow-ups, live stream | 134/134 |
+| AI client offline | Retries, daily budget, image cache | 35/35 |
+| Image route | Upload checks and image rules | 11/11 (live part skipped) |
+| Stateless | Behaviour when the server's memory is wiped | 15/15 |
+| Deploy safety | Allowed websites, rate limits, no keys in responses or logs | 29/29 |
 
-## Deploy for free on Vercel (two projects, no credit card)
+The fake clients and test data exist only inside `backend/tests/`. The app never imports them.
 
-You make **two Vercel projects from the same GitHub repo**: the backend first, then the website.
+## Deployment
 
-### Project 1: the backend (FastAPI)
-1. On vercel.com choose **Add New > Project**, import this repo, and set **Root Directory** to `backend`. Vercel finds `main.py` (the `app` object) by itself and installs `requirements.txt`. `backend/vercel.json` sets the 300-second limit and leaves out the tests; `backend/.python-version` picks Python 3.12.
-2. Under **Environment Variables** add these (tick **Sensitive** for the key):
+The demo runs as two free Vercel projects, one for `backend` and one for `frontend`.
+Step-by-step instructions are in [docs/DEPLOY.md](docs/DEPLOY.md).
 
-   | Name | Value |
-   |---|---|
-   | `GEMINI_API_KEY` | your Gemini key (**Sensitive**) |
-   | `GEMINI_MODEL` | the Gemini model name you use locally |
-   | `ALLOWED_ORIGINS` | leave empty for now, fill in at step 5 |
-   | `GEMINI_DAILY_BUDGET` | `15` |
-   | `GEMINI_TIMEOUT_SECONDS` | `90` |
-   | `SIMBAD_TIMEOUT_SECONDS` | `90` |
-   | `SIMBAD_TAP_URLS` | `https://simbad.cds.unistra.fr/simbad/sim-tap/sync,https://simbad.cfa.harvard.edu/simbad/sim-tap/sync` |
-   | `STATE_IS_EPHEMERAL` | `1` |
-   | `RATE_LIMIT_PROXY_HOPS` | `1` |
-   | optional | `RATE_LIMIT_PER_MINUTE` (6), `RATE_LIMIT_PER_HOUR` (40), `RATE_LIMIT_OWN_KEY_PER_MINUTE` (20), `RATE_LIMIT_OWN_KEY_PER_HOUR` (200) |
+## Security and privacy
 
-3. Click **Deploy**. Then open `https://<backend-project>.vercel.app/api/health`: it must show `{"status":"ok"}`.
+- The server's key lives only in environment variables. It is never in the frontend or the repository.
+- A key you enter yourself stays in that browser tab (sessionStorage). It is sent only in a request header to the backend, which uses it for your request and does not store or log it.
+- **Images you upload are sent to Google for analysis. Do not upload private photos.** AstroLens itself does not save the image.
+- Rate limits per visitor on the AI routes: 6 a minute and 40 an hour (20 and 200 with your own key). The server key also has a daily budget, 15 calls by default.
 
-### Project 2: the website (Vite)
-4. **Add New > Project**, import the same repo, set **Root Directory** to `frontend`, and add one variable: `VITE_API_URL` = the backend address from step 3 (no trailing slash, no key: it is public). Deploy.
-5. Go back to Project 1 > Settings > Environment Variables, set `ALLOWED_ORIGINS` to the website address (e.g. `https://astrolens.vercel.app`; several addresses are separated by commas), then **Redeploy** the backend.
+## Honest limitations
 
-### What is different on Vercel
-- Vercel can start a **new copy of the backend at any time**, so things kept in memory can disappear: an AI Scientist session ("This session expired. Please ask your question again."), the image-result cache, the speed limit counter, and the "Gemini calls left" number. With `STATE_IS_EPHEMERAL=1` the number is shown as approximate ("~ ... (approx.)"). Nothing crashes; the app just starts fresh.
-- If live streaming of the AI Scientist steps does not work on a connection, the page retries once without streaming and shows the finished report with a small note.
-- The backend can still wake slowly after being idle; the website shows "Backend is waking up..." and retries by itself.
+- **Free-tier quotas are small.** When they run out, AI features wait until tomorrow or need your own key.
+- **The hosted backend has a short memory.** A new copy can start at any time, so the "calls left" figure is approximate, rate limits are best-effort, and a follow-up session can expire.
+- **SIMBAD can be unavailable.** The app then tries the Harvard mirror, whose data is older (dated 14 Oct 2026 when I checked).
+- **Search results are not identification.** A nice matching nebula proves nothing about your nebula.
+- **The fact-checker reads nearby words.** It can be fooled, usually into "unverified", and skips numbers written as words.
+- **The AI can still be wrong.** The labels and checks make mistakes easier to spot, not impossible.
+- **Reports are temporary.** Download them if you want to keep them.
+- **It does not replace astronomers.** They have telescopes, training and much better coffee stories.
 
-**Optional: Render** (`render.yaml`) also works but asks for a credit card. Start command: `uvicorn main:app --host 0.0.0.0 --port $PORT`; set the same variables as above (without `STATE_IS_EPHEMERAL`).
+## Team and contributions
 
-## ⚠️ Never commit `backend/.env`
+| Name | What they built |
+|---|---|
+| Syed Ruidar Ali Shah | Author |
+| TODO: add teammates and their real contributions before submission | |
 
-`backend/.env` holds your private API keys. It is listed in `.gitignore`, so Git ignores it. Never force-add it, paste keys into code, or put keys in the frontend. Only `backend/.env.example` (with empty values) belongs in the repository.
+## License
+
+[MIT](LICENSE). It covers the code, not NASA's images and models or other third-party material.
+
+## Acknowledgements and credits
+
+- **NASA Exoplanet Archive**, operated by Caltech under contract with NASA under the Exoplanet Exploration Program.
+- **NASA Image and Video Library**, and **NASA 3D Resources** for the James Webb and ISS models. Full details in [CREDITS.md](frontend/public/images/CREDITS.md).
+- **SIMBAD**, operated at CDS, Strasbourg, France, plus its Harvard mirror.
+- **Libraries:** FastAPI, React, Vite, Tailwind CSS, three.js, Motion, Recharts, shadcn/ui. Fonts: Barlow and Geist Mono.
+- **Gemini API** (Google) for image reading, tool calling and report writing.
+- **Claude Code** (Anthropic), an AI coding assistant, helped write the code, as the commit history shows.
+
+AstroLens is an independent student project and is not affiliated with or endorsed by NASA.
+No AWS or Kiro services are used in this project.
