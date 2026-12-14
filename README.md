@@ -187,8 +187,8 @@ Step-by-step instructions are in [docs/DEPLOY.md](docs/DEPLOY.md).
 
 | Name | What they built |
 |---|---|
-| Syed Ruidar Ali Shah | Author |
-| TODO: add teammates and their real contributions before submission | |
+| Hashir Shahzad | Author |
+| Muhammad Azfar |  Teammate|
 
 ## License
 
