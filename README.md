@@ -74,7 +74,7 @@ The solution: the AI chooses what to look up, real catalogues answer, plain code
 
 ## How it works
 
-```mermaid
+mermaid
 flowchart LR
     U([You]) --> F[React website]
     F -->|search, upload or question| B[FastAPI backend]
@@ -85,7 +85,7 @@ flowchart LR
     B --> C[Fact-checker, plain Python]
     C --> B
     B -->|live steps over SSE, then report| F
-```
+
 
 The website talks only to my FastAPI backend. Through the Gemini API, the model reads images and calls the tools. Those tools are fixed Python functions with checked parameters, so the model never writes database queries. The backend attaches the data tables from the real tool results, checks the report, and streams each step to the browser as Server-Sent Events (SSE). Space Explorer skips the model completely.
 
@@ -107,28 +107,28 @@ You need Git, Python 3.12 or newer, and Node.js 20.19+ or 22.12+.
 
 **Windows (PowerShell), terminal 1: backend**
 
-```powershell
+powershell
 git clone https://github.com/HashirShahzad-08/astrolens.git
 cd astrolens
 python -m venv backend\.venv
 backend\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
 copy backend\.env.example backend\.env
-```
+
 
 Open `backend\.env` and add your own API key (free at https://aistudio.google.com/apikey) and a Flash model name in the two `GEMINI_` lines. The other lines can stay empty. **Never commit this file.** Then:
 
-```powershell
+powershell
 cd backend
 .venv\Scripts\python.exe -m uvicorn main:app --reload --port 8000
-```
+
 
 **Terminal 2: website**
 
-```powershell
+powershell
 cd astrolens\frontend
 npm install
 npm run dev
-```
+
 
 Open http://localhost:5173. The interactive API docs are at http://127.0.0.1:8000/docs.
 
@@ -140,14 +140,14 @@ Open http://localhost:5173. The interactive API docs are at http://127.0.0.1:800
 
 From the project folder. None of these make a live AI call (the image route's one live check is skipped unless you set `RUN_LIVE_GEMINI=1`).
 
-```powershell
+powershell
 backend\.venv\Scripts\python.exe backend\tests\test_fact_checker.py
 backend\.venv\Scripts\python.exe backend\tests\test_agent_offline.py
 backend\.venv\Scripts\python.exe backend\tests\test_gemini_offline.py
 backend\.venv\Scripts\python.exe backend\tests\test_image_route.py
 backend\.venv\Scripts\python.exe backend\tests\test_stateless.py
 backend\.venv\Scripts\python.exe backend\tests\test_deploy_safety.py
-```
+
 
 | Suite | What it covers | Passing |
 |---|---|---|
@@ -188,7 +188,7 @@ Step-by-step instructions are in [docs/DEPLOY.md](docs/DEPLOY.md).
 | Name | What they built |
 |---|---|
 | Hashir Shahzad | Author |
-| Muhammad Azfar |  Teammate|
+| Muhammad Azfar | Teammate|
 
 ## License
 
