@@ -1,7 +1,6 @@
 # AstroLens
 
 An AI research assistant for astronomy that has to show its homework.
-
 **Live demo: https://astrolens-alhy.vercel.app**
 It runs on free hosting, so the first load can be slow, and the daily AI quota is limited. Space Explorer uses no AI.
 
